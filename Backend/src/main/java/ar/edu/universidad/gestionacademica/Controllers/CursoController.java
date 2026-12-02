@@ -59,6 +59,7 @@ public class CursoController {
     @PutMapping("/{cursoId}/inscripciones/{alumnoId}")
     public InscripcionCursoRespuestaDto actualizarInscripcion(@PathVariable Long cursoId, @PathVariable String alumnoId,
                                                               @Valid @RequestBody ActualizarInscripcionCursoDto dto) {
+        acceso.validarResultadoDeServicio(dto.estado());
         return servicio.actualizarInscripcion(cursoId, alumnoId, dto);
     }
 

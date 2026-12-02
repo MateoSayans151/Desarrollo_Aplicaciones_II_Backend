@@ -31,6 +31,10 @@ public class FiltroFirmaCore extends OncePerRequestFilter {
     public static final String FIRMA = "X-Core-Signature";
     public static final String TIMESTAMP = "X-Core-Timestamp";
     public static final String USUARIO = "X-User-Id";
+    /** Código propio: no es un token vencido, así que el cliente no tiene que descartar su token (I-14). */
+    public static final String CODIGO = "INVALID_GATEWAY_SIGNATURE";
+    static final String INDICACION = " Llamá por el gateway de CORE (/api/v1/academic/{ruta}), nunca directo a"
+            + " Gestión Académica. Este 401 no significa que el token haya vencido.";
 
     private final byte[] secreto;
     private final Duration tolerancia;
@@ -65,12 +69,12 @@ public class FiltroFirmaCore extends OncePerRequestFilter {
         String firma = request.getHeader(FIRMA);
         String timestamp = request.getHeader(TIMESTAMP);
         if (firma == null || firma.isBlank() || timestamp == null || timestamp.isBlank()) {
-            rechazar(request, response, "La petición no trae la firma del gateway de CORE");
+            rechazar(request, response, "La petición no trae la firma del gateway de CORE.");
             return;
         }
         Instant emitida = instante(timestamp.trim());
         if (emitida == null || Duration.between(emitida, reloj.instant()).abs().compareTo(tolerancia) > 0) {
-            rechazar(request, response, "La firma del gateway de CORE venció o tiene un timestamp inválido");
+            rechazar(request, response, "La firma del gateway de CORE venció o tiene un timestamp inválido.");
             return;
         }
         String esperada = firmar(String.join("\n",
@@ -81,7 +85,7 @@ public class FiltroFirmaCore extends OncePerRequestFilter {
                 timestamp.trim()));
         if (!MessageDigest.isEqual(esperada.getBytes(StandardCharsets.US_ASCII),
                 firma.trim().toLowerCase(Locale.ROOT).getBytes(StandardCharsets.US_ASCII))) {
-            rechazar(request, response, "La firma del gateway de CORE no es válida");
+            rechazar(request, response, "La firma del gateway de CORE no es válida.");
             return;
         }
         chain.doFilter(request, response);
@@ -120,6 +124,6 @@ public class FiltroFirmaCore extends OncePerRequestFilter {
 
     private static void rechazar(HttpServletRequest request, HttpServletResponse response, String detalle)
             throws IOException {
-        RespuestaProblema.escribir(request, response, HttpStatus.UNAUTHORIZED, "INVALID_GATEWAY_SIGNATURE", detalle);
+        RespuestaProblema.escribir(request, response, HttpStatus.UNAUTHORIZED, CODIGO, detalle + INDICACION);
     }
 }

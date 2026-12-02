@@ -3,6 +3,7 @@ package ar.edu.universidad.gestionacademica.BusinessLogic;
 import ar.edu.universidad.gestionacademica.Entidades.*;
 import ar.edu.universidad.gestionacademica.Excepciones.*;
 import ar.edu.universidad.gestionacademica.Integracion.Analitica.EventoResultadoPublicado;
+import ar.edu.universidad.gestionacademica.Modelos.CursoDelDocenteRespuestaDto;
 import ar.edu.universidad.gestionacademica.Modelos.EventoNotificacionDto;
 import ar.edu.universidad.gestionacademica.Repositorios.*;
 import lombok.RequiredArgsConstructor;
@@ -10,6 +11,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -17,6 +19,7 @@ import java.time.Instant;
 import java.time.temporal.TemporalAdjusters;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -114,6 +117,21 @@ public class CursoServicio {
         return encontradas.stream().map(this::respuestaAlumno).toList();
     }
 
+    /**
+     * "Mis cursos" del docente (I-14): los cursos donde figura en curso_docentes, con su rol. Sin período,
+     * del más reciente al más antiguo y por código; con período, sólo los de ese período por código.
+     */
+    @Transactional(readOnly = true)
+    public List<CursoDelDocenteRespuestaDto> listarCursosDocente(String docenteId, Long periodoId) {
+        String docenteIdNormalizado = docenteId.trim();
+        List<CursoDocente> asignaciones = periodoId == null
+                ? cursoDocentes.findByDocenteIdOrderByCursoPeriodoAnioDescCursoPeriodoNumeroDescCursoCodigoAsc(
+                        docenteIdNormalizado)
+                : cursoDocentes.findByDocenteIdAndCursoPeriodoIdOrderByCursoCodigoAsc(docenteIdNormalizado, periodoId);
+        return asignaciones.stream().map(asignacion -> new CursoDelDocenteRespuestaDto(asignacion.getDocenteId(),
+                asignacion.getRol(), respuestaAcademica(asignacion.getCurso()))).toList();
+    }
+
     public CursoDocenteRespuestaDto asignarDocente(Long cursoId, CrearCursoDocenteDto dto) {
         Curso curso = buscarCurso(cursoId);
         validarCursoModificable(curso);
@@ -179,10 +197,15 @@ public class CursoServicio {
         InscripcionCurso inscripcion = buscarInscripcion(cursoId, alumnoId);
         validarResultadoFinal(dto);
         validarEstadoInscripcion(inscripcion, dto);
+        LocalDate fecha = fechaResultado(inscripcion, dto);
+        // Idempotente para los reintentos del push de actas (M2): sin cambios no se republica el resultado.
+        boolean cambio = dto.estado() != inscripcion.getEstado()
+                || !mismaNota(dto.notaFinal(), inscripcion.getNotaFinal())
+                || !Objects.equals(fecha, inscripcion.getFechaResultado());
         inscripcion.setEstado(dto.estado());
         inscripcion.setNotaFinal(dto.notaFinal());
-        inscripcion.setFechaResultado(dto.fechaResultado());
-        if (esResultadoPublicado(inscripcion)) {
+        inscripcion.setFechaResultado(fecha);
+        if (cambio && esResultadoPublicado(inscripcion)) {
             eventos.publishEvent(new EventoResultadoPublicado(eventoResultado(inscripcion)));
         }
         return respuesta(inscripcion);
@@ -309,9 +332,21 @@ public class CursoServicio {
         }
     }
 
+    /**
+     * El día de cursada tiene que ser de lunes a sábado (la universidad no dicta los domingos y
+     * el Portal de Alumnos sólo admite MONDAY..SATURDAY: un curso en domingo invalida su oferta)
+     * y tiene que ocurrir al menos una vez entre las fechas del curso. Lo usan crear y actualizarHorario.
+     */
     private void validarOcurrencia(DayOfWeek diaSemana, LocalDate fechaInicio, LocalDate fechaFin) {
+        validarDiaHabilDeCursada(diaSemana);
         if (fechaInicio.with(TemporalAdjusters.nextOrSame(diaSemana)).isAfter(fechaFin)) {
             throw new ReglaNegocioException("El día de cursada no ocurre entre las fechas del curso");
+        }
+    }
+
+    private static void validarDiaHabilDeCursada(DayOfWeek diaSemana) {
+        if (diaSemana == DayOfWeek.SUNDAY) {
+            throw new ReglaNegocioException("Los cursos se dictan de lunes a sábado: el día de cursada no puede ser domingo");
         }
     }
 
@@ -358,16 +393,34 @@ public class CursoServicio {
         return sedes.findById(id).orElseThrow(() -> new RecursoNoEncontradoException("Sede no encontrada"));
     }
     private boolean esResultadoPublicado(InscripcionCurso inscripcion) {
-        return inscripcion.getEstado() == EstadoInscripcionCurso.APROBADO
-                || inscripcion.getEstado() == EstadoInscripcionCurso.DESAPROBADO;
+        return esResultadoFinal(inscripcion.getEstado());
     }
+    private static boolean esResultadoFinal(EstadoInscripcionCurso estado) {
+        return estado == EstadoInscripcionCurso.APROBADO || estado == EstadoInscripcionCurso.DESAPROBADO;
+    }
+    /**
+     * APROBADO exige nota; DESAPROBADO la acepta nula (cursada desaprobada sin nota numérica, p. ej. el
+     * cierre de un acta de CURSADA de M2). La fecha es opcional: si falta se completa en fechaResultado.
+     * El rango 0..10 de la nota lo valida el DTO.
+     */
     private void validarResultadoFinal(ActualizarInscripcionCursoDto dto) {
-        boolean estadoFinal = dto.estado() == EstadoInscripcionCurso.APROBADO
-                || dto.estado() == EstadoInscripcionCurso.DESAPROBADO;
-        if (estadoFinal && (dto.notaFinal() == null || dto.fechaResultado() == null)) {
-            throw new ReglaNegocioException("Un resultado final requiere nota final y fecha de resultado");
+        if (dto.estado() == EstadoInscripcionCurso.APROBADO && dto.notaFinal() == null) {
+            throw new ReglaNegocioException("Un resultado APROBADO requiere nota final");
         }
         if (dto.fechaResultado() != null) validarFechaResultado(dto.fechaResultado());
+    }
+    /**
+     * Para APROBADO/DESAPROBADO sin fecha usa la fecha actual del servidor, salvo que sea un reintento
+     * del mismo resultado (mismo estado y nota): ahí conserva la fecha ya registrada.
+     */
+    private LocalDate fechaResultado(InscripcionCurso inscripcion, ActualizarInscripcionCursoDto dto) {
+        if (dto.fechaResultado() != null || !esResultadoFinal(dto.estado())) return dto.fechaResultado();
+        boolean reintento = dto.estado() == inscripcion.getEstado() && inscripcion.getFechaResultado() != null
+                && mismaNota(dto.notaFinal(), inscripcion.getNotaFinal());
+        return reintento ? inscripcion.getFechaResultado() : LocalDate.now();
+    }
+    private static boolean mismaNota(BigDecimal a, BigDecimal b) {
+        return a == null ? b == null : b != null && a.compareTo(b) == 0;
     }
     private void validarEstadoInscripcion(InscripcionCurso inscripcion, ActualizarInscripcionCursoDto dto) {
         boolean tomaBaja = dto.estado() == EstadoInscripcionCurso.BAJA;

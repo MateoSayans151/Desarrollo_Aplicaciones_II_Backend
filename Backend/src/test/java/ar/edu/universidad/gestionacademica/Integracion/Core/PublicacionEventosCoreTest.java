@@ -28,7 +28,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 class PublicacionEventosCoreTest {
     private static final String URL = "https://core.test/internal/v1/events";
     private static final Clock RELOJ = Clock.fixed(Instant.parse("2026-11-18T12:00:00.123456Z"), ZoneOffset.UTC);
-    private static final PropiedadesEventosCore ACTIVO = new PropiedadesEventosCore(true, URL, Duration.ofSeconds(15), 3);
+    private static final PropiedadesEventosCore ACTIVO = new PropiedadesEventosCore(true, URL, Duration.ofSeconds(15), 3, false);
 
     private final EventoPublicadoRepositorio outbox = mock(EventoPublicadoRepositorio.class);
     private final ObjectMapper json = new ObjectMapper();
@@ -77,7 +77,7 @@ class PublicacionEventosCoreTest {
 
     @Test
     void conLaPublicacionDeshabilitadaNoGuardaNada() {
-        new PublicadorEventosCore(new PropiedadesEventosCore(false, URL, null, 0), outbox, json, RELOJ)
+        new PublicadorEventosCore(new PropiedadesEventosCore(false, URL, null, 0, false), outbox, json, RELOJ)
                 .registrar("academic.term-defined.v1", "term/1", Map.of());
 
         verifyNoInteractions(outbox);
@@ -116,6 +116,23 @@ class PublicacionEventosCoreTest {
 
         assertThat(conflicto.getEstado()).isEqualTo(EventoPublicado.RECHAZADO);
         assertThat(siguiente.getEstado()).isEqualTo(EventoPublicado.ENVIADO);
+        servidor.verify();
+    }
+
+    /** I-03: un tipo que no está en el catálogo de CORE (400/422) se rechaza sin reintentos. */
+    @Test
+    void unTipoFueraDelCatalogoSeMarcaRechazadoSinReintentos() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer servidor = MockRestServiceServer.bindTo(builder).build();
+        servidor.expect(requestTo(URL)).andRespond(withStatus(HttpStatus.BAD_REQUEST));
+        EventoPublicado desconocido = pendiente("e-1");
+        when(outbox.findTop20ByEstadoOrderByCreadoEnAsc(EventoPublicado.PENDIENTE)).thenReturn(List.of(desconocido));
+
+        enviador(builder).enviarPendientes();
+
+        assertThat(desconocido.getEstado()).isEqualTo(EventoPublicado.RECHAZADO);
+        assertThat(desconocido.getIntentos()).isEqualTo(1);
+        assertThat(desconocido.getUltimoError()).contains("400");
         servidor.verify();
     }
 

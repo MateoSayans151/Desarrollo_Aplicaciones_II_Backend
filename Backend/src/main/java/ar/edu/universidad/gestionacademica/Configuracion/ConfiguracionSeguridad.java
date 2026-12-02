@@ -81,28 +81,39 @@ public class ConfiguracionSeguridad {
                         .requestMatchers("/error", "/health/live", "/health/ready", "/swagger-ui/**", "/swagger-ui.html",
                                 "/v3/api-docs/**", "/api/auth/login").permitAll()
                         .requestMatchers("/api/auth/me", "/api/auth/logout").authenticated()
-                        // Backend a backend: sólo tokens de servicio.
+                        // Backend a backend (Backoffice, Analítica): sólo tokens de servicio de
+                        // CORE_INTERNAL_ALLOWED_SERVICES; ni personas ni la sesión local. Va antes
+                        // que las reglas de /api/v1 y cubre toda ruta nueva; otro método cae en denyAll.
                         .requestMatchers(HttpMethod.GET, "/internal/v1/**").access(acceso.servicioInterno())
-                        // Datos personales de un curso: administración o el docente que lo dicta.
+                        // El servicio de Docencia (G2, CORE_DOCENCIA_SERVICES) entra sólo por las reglas que
+                        // lo nombran: lecturas de los portales, cursos de un docente y resultado final (I-14).
+                        // Datos personales de un curso: administración, el docente que lo dicta (el alumno,
+                        // sólo su propia nota) y el servicio de Docencia.
                         .requestMatchers(HttpMethod.GET, CURSOS + "/{cursoId}/notas/{alumnoId}")
-                                .access(acceso.administrativoDocenteOAlumnoPropio())
+                                .access(acceso.administrativoDocenteAlumnoPropioOServicioDeDocencia())
                         .requestMatchers(HttpMethod.GET, CURSOS + "/{cursoId}", CURSOS + "/{cursoId}/docentes",
                                 CURSOS + "/{cursoId}/alumnos", CURSOS + "/{cursoId}/notas")
-                                .access(acceso.administrativoODocenteDelCurso())
+                                .access(acceso.administrativoDocenteDelCursoOServicioDeDocencia())
+                        // Resultado final: además, el servicio de Docencia al cerrar un acta (I-22).
                         .requestMatchers(HttpMethod.PUT, CURSOS + "/{cursoId}/notas/{alumnoId}",
-                                CURSOS + "/{cursoId}/inscripciones/{alumnoId}", "/api/v1/regularidad/cursos/{cursoId}")
+                                CURSOS + "/{cursoId}/inscripciones/{alumnoId}")
+                                .access(acceso.administrativoDocenteDelCursoOServicioDeDocencia())
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/regularidad/cursos/{cursoId}")
                                 .access(acceso.administrativoODocenteDelCurso())
                         // Autoinscripción: el controlador valida que el alumnoId del body sea el sub.
                         .requestMatchers(HttpMethod.POST, CURSOS + "/{cursoId}/inscripciones")
                                 .access(acceso.administrativoOAlumno())
                         .requestMatchers(HttpMethod.GET, "/api/v1/planificacion/alumnos/{alumnoId}/inscripciones")
                                 .access(acceso.administrativoOAlumnoPropio())
+                        // "Mis cursos" del docente (I-14): el propio docente (sub) o el servicio de Docencia.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/planificacion/docentes/{docenteId}/cursos")
+                                .access(acceso.administrativoDocentePropioOServicioDeDocencia())
                         // Catálogos que leen los portales.
                         .requestMatchers(HttpMethod.GET, "/api/v1/academica/**", "/api/v1/planificacion/periodos",
                                 "/api/v1/planificacion/turnos-examen", CURSOS, "/api/v1/planificacion/sedes/**",
                                 "/api/v1/planificacion/aulas/*/agenda", "/api/v1/planificacion/asignaturas/*/agenda",
                                 "/api/v1/regularidad/cursos/*")
-                                .access(acceso.lector())
+                                .access(acceso.lectorOServicioDeDocencia())
                         // Todo lo demás es administración.
                         .requestMatchers("/api/v1/**").access(acceso.administrativo())
                         .anyRequest().denyAll())

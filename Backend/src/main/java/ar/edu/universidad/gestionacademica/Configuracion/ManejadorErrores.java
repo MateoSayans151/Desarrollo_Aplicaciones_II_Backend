@@ -27,7 +27,9 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.net.URI;
 import java.util.LinkedHashMap;
@@ -144,19 +146,36 @@ public class ManejadorErrores extends ResponseEntityExceptionHandler {
                 "Hay un parámetro con formato inválido en la solicitud", servlet(request), null);
     }
 
+    /**
+     * Errores propios de Spring MVC. Una ruta inexistente (NoResourceFoundException en Spring 6.1,
+     * o NoHandlerFoundException) responde ROUTE_NOT_FOUND, distinto de RESOURCE_NOT_FOUND (la ruta
+     * existe pero el id no), para que quien llama sepa si le erró a la URL o al dato.
+     */
     @Override
     protected ResponseEntity<Object> handleExceptionInternal(Exception ex, Object body, HttpHeaders headers,
                                                              HttpStatusCode statusCode, WebRequest request) {
         HttpStatus estado = HttpStatus.valueOf(statusCode.value());
-        String codigo = estado.is4xxClientError() ? "BAD_REQUEST" : "INTERNAL_ERROR";
+        boolean rutaInexistente = ex instanceof NoResourceFoundException || ex instanceof NoHandlerFoundException;
+        String codigo = switch (estado) {
+            case NOT_FOUND -> rutaInexistente ? "ROUTE_NOT_FOUND" : "RESOURCE_NOT_FOUND";
+            case METHOD_NOT_ALLOWED -> "METHOD_NOT_ALLOWED";
+            case UNSUPPORTED_MEDIA_TYPE -> "UNSUPPORTED_MEDIA_TYPE";
+            default -> estado.is4xxClientError() ? "BAD_REQUEST" : "INTERNAL_ERROR";
+        };
         String detalle = switch (estado) {
-            case NOT_FOUND -> "La ruta solicitada no existe";
+            case NOT_FOUND -> rutaInexistente ? "La ruta solicitada no existe" : "Recurso no encontrado";
             case METHOD_NOT_ALLOWED -> "El método HTTP no está permitido para esta ruta";
             case UNSUPPORTED_MEDIA_TYPE -> "El tipo de contenido no está soportado; usá application/json";
             case BAD_REQUEST -> "La solicitud está incompleta o es inválida";
             default -> "No se pudo procesar la solicitud";
         };
-        return respuesta(estado, estado.getReasonPhrase(), codigo, detalle, servlet(request), null);
+        ResponseEntity<Object> problema = respuesta(estado, estado.getReasonPhrase(), codigo, detalle,
+                servlet(request), null);
+        // Conserva los headers que arma Spring (Allow en el 405, Accept en el 415).
+        HttpHeaders conservados = new HttpHeaders();
+        if (headers != null) conservados.putAll(headers);
+        conservados.setContentType(MediaType.APPLICATION_PROBLEM_JSON);
+        return ResponseEntity.status(estado).headers(conservados).body(problema.getBody());
     }
 
     private HttpServletRequest servlet(WebRequest request) {

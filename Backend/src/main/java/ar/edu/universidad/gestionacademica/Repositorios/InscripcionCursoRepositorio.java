@@ -20,4 +20,15 @@ public interface InscripcionCursoRepositorio extends JpaRepository<InscripcionCu
     boolean existsByAlumnoIdAndCursoPeriodoIdAndCursoAsignaturaIdAndEstadoNotIn(
             String alumnoId, Long periodoId, Long asignaturaId, Collection<EstadoInscripcionCurso> estados);
     long countByCursoIdAndEstadoNot(Long cursoId, EstadoInscripcionCurso estado);
+
+    // Resultados de cursada para /internal/v1/resultados-cursada: curso, asignatura, período y
+    // sede en la misma consulta (sin N+1).
+    @EntityGraph(attributePaths = {"curso", "curso.asignatura", "curso.periodo", "curso.sede"})
+    List<InscripcionCurso> findResultadosByOrderByCursoPeriodoIdDescCursoCodigoAscAlumnoIdAsc();
+    @EntityGraph(attributePaths = {"curso", "curso.asignatura", "curso.periodo", "curso.sede"})
+    List<InscripcionCurso> findResultadosByCursoPeriodoIdOrderByCursoCodigoAscAlumnoIdAsc(Long periodoId);
+    @EntityGraph(attributePaths = {"curso", "curso.asignatura", "curso.periodo", "curso.sede"})
+    List<InscripcionCurso> findResultadosByCursoIdOrderByAlumnoIdAsc(Long cursoId);
+    @EntityGraph(attributePaths = {"curso", "curso.asignatura", "curso.periodo", "curso.sede"})
+    List<InscripcionCurso> findResultadosByCursoIdAndCursoPeriodoIdOrderByAlumnoIdAsc(Long cursoId, Long periodoId);
 }

@@ -65,6 +65,13 @@ Reemplaza el check de `planes_estudio.estado` por `PLANIFICADO`/`ACTIVO`, convie
 valores anteriores y deja una única correlatividad por par de asignaturas, conservando
 la más exigente. Es idempotente y también debe aplicarse en Supabase.
 
+Después aplicar `docker/migrations/11-cursos-sin-domingo.sql` (I-21). Primero lista los cursos
+cuyo `dia_semana` no va de `MONDAY` a `SATURDAY`, incluidos los `CANCELADO`: un solo curso así
+hace que el Portal de Alumnos rechace toda la oferta del período. Si la lista está vacía, agrega
+el check `ck_cursos_dia_semana`; si no, emite un WARNING y no cambia nada. La migración no
+corrige datos: hay que decidir el día real de cada curso, actualizarlo a mano y volver a
+correrla. Es idempotente. Los volúmenes nuevos ya traen el check desde `init/01-schema-and-data.sql`.
+
 `init/02-datos-prueba.sql` también puede ejecutarse a mano en Supabase, sobre tablas académicas
 vacías y después de la migración 07. No modifica `usuarios` y usa fechas fijas de 2025 a 2027.
 

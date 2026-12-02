@@ -111,11 +111,12 @@ nuevos. En una base existente con el perfil `local` (que valida el esquema), apl
 `docker/migrations/08-integracion-backoffice.sql`. Con `DDL_AUTO=update` Hibernate la
 crea solo.
 
-## Rutas que Backoffice nos consume
+## Rutas internas que exponemos (Backoffice y Analítica)
 
 Base: `https://desarrolloaplicacionesiibackend-production.up.railway.app`. Se llaman directo
-(sin gateway) con el token de servicio de CORE; basta con que el token traiga el claim
-`service`. CORE indicó que no hace falta un permiso `academic:read`.
+(sin gateway) con el token de servicio de CORE. El claim `service` tiene que ser `backoffice` o
+`analytics` (`CORE_INTERNAL_ALLOWED_SERVICES`). CORE indicó que no hace falta un permiso
+`academic:read`. Sólo GET; los shapes son los mismos que sus equivalentes de `/api/v1`.
 
 | Ruta | Respuesta |
 | --- | --- |
@@ -123,6 +124,11 @@ Base: `https://desarrolloaplicacionesiibackend-production.up.railway.app`. Se ll
 | `GET /internal/v1/carreras/con-ultimo-plan-activo` | `Carrera[]` con `ultimoPlanActivo` |
 | `GET /internal/v1/carreras/{carreraId}/planes` | `Plan[]` |
 | `GET /internal/v1/planes/{planId}/asignaturas` | `Asignatura[]`: `{ id, codigo, nombre, anio, creditos, cargaHoraria, estado, planId }` |
+| `GET /internal/v1/periodos` | `Periodo[]`: `{ id, anio, numero, fechaInicio, fechaFin, inscripcionDesde, inscripcionHasta }` |
+| `GET /internal/v1/sedes` | `Sede[]`: `{ id, nombre, direccion, backofficeSiteId, estado }` |
+| `GET /internal/v1/cursos?periodoId=` | `Curso[]`, igual que `GET /api/v1/planificacion/cursos` (`periodoId` opcional) |
+| `GET /internal/v1/cursos/{cursoId}` | `{ curso, docentes, inscripciones }`, igual que `GET /api/v1/planificacion/cursos/{id}` |
+| `GET /internal/v1/resultados-cursada?periodoId=&cursoId=` | Una fila por inscripción (incluye `BAJA`): `{ inscripcionId, cursoId, cursoCodigo, asignaturaId, asignaturaCodigo, asignaturaNombre, periodoId, sedeId, alumnoId, estado, notaFinal, fechaInscripcion, fechaResultado }`. Filtros opcionales. |
 
 No publicamos un evento al activar un plan: el catálogo de CORE sólo nos asigna
 `academic.exam-scheduled.v1` y `academic.term-defined.v1`. Backoffice puede consultar
@@ -131,7 +137,7 @@ No publicamos un evento al activar un plan: el catálogo de CORE sólo nos asign
 ## Pendiente con Backoffice
 
 - Nada bloqueante. Ya validan el token del CORE real (18/11) y el claim `service` de su
-  token es `backoffice` (confirmado por CORE), que es el valor por defecto de
-  `CORE_INTERNAL_ALLOWED_SERVICES`.
+  token es `backoffice` (confirmado por CORE), que está en el valor por defecto de
+  `CORE_INTERNAL_ALLOWED_SERVICES` (`backoffice,analytics`).
 - En Railway, sacar `BACKOFFICE_BASE_URL` si estaba fijada a la base anterior (o
   apuntarla a la nueva) y `CORE_SERVICE_TOKEN` si quedó el token simulado.

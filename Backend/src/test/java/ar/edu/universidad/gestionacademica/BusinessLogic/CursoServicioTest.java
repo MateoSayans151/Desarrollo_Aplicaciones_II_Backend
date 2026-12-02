@@ -36,8 +36,12 @@ class CursoServicioTest {
 
     @Test
     void crearCursoGuardaTurnoYHorasYRechazaUnRangoInvertido() {
+        // Fechas relativas: crear rechaza períodos ya finalizados.
+        var hoy = LocalDate.now();
+        var inicio = hoy.plusDays(7);
+        var fin = hoy.plusDays(110);
         PeriodoAcademico periodo = PeriodoAcademico.builder().id(8L)
-                .fechaInicio(LocalDate.of(2026, 8, 1)).fechaFin(LocalDate.of(2026, 11, 30)).build();
+                .fechaInicio(hoy).fechaFin(hoy.plusDays(120)).build();
         when(periodos.findById(8L)).thenReturn(Optional.of(periodo));
         when(asignaturas.findById(15L)).thenReturn(Optional.of(Asignatura.builder().id(15L).plan(PlanEstudio.builder().estado(EstadoPlanEstudio.ACTIVO).carrera(Carrera.builder().build()).build()).build()));
         when(sedes.findById(2L)).thenReturn(Optional.of(Sede.builder().id(2L).build()));
@@ -49,7 +53,7 @@ class CursoServicioTest {
             return curso;
         });
         var dto = new CursoDto.CrearCursoDto("DDA2-A", 15L, 8L, 2L, ModalidadCurso.PRESENCIAL,
-                45, LocalDate.of(2026, 8, 10), LocalDate.of(2026, 11, 30),
+                45, inicio, fin,
                 TurnoCurso.TARDE, LocalTime.of(14, 0), LocalTime.of(18, 0), DayOfWeek.MONDAY, 3L,
                 new BigDecimal("75"), new BigDecimal("6"));
 
@@ -66,7 +70,7 @@ class CursoServicioTest {
         assertThat(regularidadCaptor.getValue().getAsistenciaMinima()).isEqualByComparingTo("75");
         assertThat(regularidadCaptor.getValue().getPromedioMinimo()).isEqualByComparingTo("6");
         assertThatThrownBy(() -> servicio.crear(new CursoDto.CrearCursoDto("DDA2-B", 15L, 8L, 2L,
-                ModalidadCurso.PRESENCIAL, 45, LocalDate.of(2026, 8, 10), LocalDate.of(2026, 11, 30),
+                ModalidadCurso.PRESENCIAL, 45, inicio, fin,
                 TurnoCurso.TARDE, LocalTime.of(18, 0), LocalTime.of(14, 0), DayOfWeek.MONDAY, 3L,
                 new BigDecimal("75"), new BigDecimal("6"))))
                 .hasMessageContaining("hora de fin");
@@ -74,16 +78,18 @@ class CursoServicioTest {
 
     @Test
     void rechazaCursoCuandoCoincideConUnaAsignacionPuntual() {
-        var inicio = LocalDate.of(2026, 8, 10);
-        var fin = LocalDate.of(2026, 11, 30);
+        var hoy = LocalDate.now();
+        var inicio = hoy.plusDays(7);
+        var fin = hoy.plusDays(110);
+        var lunesDelCurso = inicio.with(java.time.temporal.TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY));
         PeriodoAcademico periodo = PeriodoAcademico.builder().id(8L)
-                .fechaInicio(LocalDate.of(2026, 8, 1)).fechaFin(fin).build();
+                .fechaInicio(hoy).fechaFin(hoy.plusDays(120)).build();
         when(periodos.findById(8L)).thenReturn(Optional.of(periodo));
         when(aulas.findById(3L)).thenReturn(Optional.of(Aula.builder().id(3L)
                 .sede(Sede.builder().id(2L).build()).tipo(TipoUbicacion.AULA).capacidadMaxima(50).build()));
         when(asignaciones.findConflictosConCurso(3L, inicio, fin,
                 LocalTime.of(14, 0), LocalTime.of(18, 0))).thenReturn(List.of(
-                AsignacionAula.builder().fecha(LocalDate.of(2026, 8, 17)).build()));
+                AsignacionAula.builder().fecha(lunesDelCurso).build()));
         var dto = new CursoDto.CrearCursoDto("DDA2-A", 15L, 8L, 2L, ModalidadCurso.PRESENCIAL,
                 45, inicio, fin, TurnoCurso.TARDE, LocalTime.of(14, 0), LocalTime.of(18, 0),
                 DayOfWeek.MONDAY, 3L, new BigDecimal("75"), new BigDecimal("6"));
@@ -134,7 +140,7 @@ class CursoServicioTest {
 
         assertThatThrownBy(() -> servicio.crear(new CursoDto.CrearCursoDto("DDA-001", 15L, 8L, 2L,
                 ModalidadCurso.PRESENCIAL, 45, inicio, inicio.plusDays(90), TurnoCurso.TARDE,
-                LocalTime.of(14, 0), LocalTime.of(18, 0), inicio.getDayOfWeek(), 3L,
+                LocalTime.of(14, 0), LocalTime.of(18, 0), DayOfWeek.MONDAY, 3L,
                 new BigDecimal("75"), new BigDecimal("6"))))
                 .hasMessageContaining("no está activo");
         verify(cursos, never()).save(any());

@@ -57,7 +57,14 @@ class FiltroFirmaCoreTest {
         var request = new MockHttpServletRequest("GET", "/api/v1/academica/carreras");
         request.addHeader("Authorization", "Bearer token");
 
-        assertThat(ejecutar(request).getStatus()).isEqualTo(401);
+        var respuesta = ejecutar(request);
+
+        // Código propio, distinto del UNAUTHORIZED de un token vencido: el cliente no descarta su token (I-14).
+        assertThat(respuesta.getStatus()).isEqualTo(401);
+        assertThat(respuesta.getContentAsString())
+                .contains("\"code\":\"INVALID_GATEWAY_SIGNATURE\"")
+                .contains("Llamá por el gateway de CORE")
+                .contains("no significa que el token haya vencido");
     }
 
     @Test

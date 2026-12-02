@@ -6,7 +6,7 @@ Este documento describe los endpoints y modelos que existen actualmente en Gesti
 
 Las rutas siguientes son las que implementa directamente este servicio. El gateway institucional puede publicar un prefijo distinto.
 
-El Portal de Docencia consume estas rutas con `ROLE_ADMINISTRATIVO` o `ROLE_ACADEMIC_ADMIN` y puede luego presentar la información al alumno. No se exponen endpoints públicos ni de autoservicio directamente desde este servicio.
+Los portales consumen estas rutas por el gateway de CORE con el JWT del usuario. La administración accede a todo; `STUDENT` y `TEACHER` leen los catálogos y sólo sus propios datos (el alumno sus inscripciones y notas, el docente los cursos que dicta). La tabla completa está en `INTEGRACION_CORE.md`, "Permisos por ruta".
 
 ## Estado real de la integración
 
@@ -19,7 +19,7 @@ objetivo con CORE:
 | Gateway de CORE | Implementado del lado del módulo | CORE reenvía `/api/v1/academic/{resto}` a `/api/v1/{resto}`; los controladores ya exponen `/api/v1`. |
 | JWT de CORE | Implementado | RS256 por `kid`, `iss`, `aud=uadenet`; roles, `permissions` y `service` se mapean a autoridades. Firma `X-Core-Signature` lista para activar con el secreto. |
 | Headers `X-User-*` | Parcial | `X-User-Id` entra en la firma del gateway; la identidad se toma del JWT. `X-Correlation-Id` se propaga. |
-| Endpoints privados `/internal/v1/**` | Implementados | `carreras`, `carreras/con-ultimo-plan-activo`, `carreras/{id}/planes`, `planes/{id}/asignaturas`; sólo tokens de servicio. |
+| Endpoints privados `/internal/v1/**` | Implementados (sólo GET) | `carreras`, `carreras/con-ultimo-plan-activo`, `carreras/{id}/planes`, `planes/{id}/asignaturas`, `periodos`, `sedes`, `cursos`, `cursos/{id}`, `resultados-cursada`; sólo tokens de servicio `backoffice` y `analytics` (I-16). |
 | Backoffice | Implementado detrás de `BACKOFFICE_ENABLED` | Sincroniza sedes y aulas desde `/internal/v1/sites` y `/internal/v1/locations` y consume `backoffice.location.upserted.v1`. Ver `INTEGRACION_BACKOFFICE.md`. |
 | Eventos CORE | Pendiente de adaptar | El publicador Rabbit opcional actual usa un envelope y topología propios. CORE exige publicar mediante su contrato, no declarar exchanges/colas desde este módulo. |
 | Errores CORE | Implementado | Todos los errores, incluidos `401` y `403` de Spring Security, usan `application/problem+json` con `code` y `correlationId`. |
@@ -106,6 +106,7 @@ se expande en una ocurrencia por semana dentro de sus fechas de inicio y fin.
 | `POST` | `/api/v1/planificacion/cursos/{cursoId}/inscripciones` | Inscribir alumno. |
 | `PUT` | `/api/v1/planificacion/cursos/{cursoId}/inscripciones/{alumnoId}` | Actualizar estado o resultado de inscripción. |
 | `GET` | `/api/v1/planificacion/alumnos/{alumnoId}/inscripciones?periodoId={id}` | Listar inscripciones de un alumno. |
+| `GET` | `/api/v1/planificacion/docentes/{docenteId}/cursos?periodoId={id}` | Cursos que dicta un docente con su rol (`TITULAR`, `ADJUNTO` o `AUXILIAR`); período opcional. |
 | `GET` | `/api/v1/planificacion/cursos/{cursoId}/notas` | Listar notas del curso. |
 | `GET` | `/api/v1/planificacion/cursos/{cursoId}/notas/{alumnoId}` | Consultar nota de un alumno. |
 | `PUT` | `/api/v1/planificacion/cursos/{cursoId}/notas/{alumnoId}` | Cargar o corregir nota final. |
@@ -137,12 +138,12 @@ integración objetivo deberán transportar el UUID de CORE como texto.
 | Asignar aula | `{ "aulaId", "asignaturaId", "fecha", "horaInicio", "horaFin", "cantidadEstudiantes", "tipo"? }` | `201`; asignación persistida. `tipo` es `CLASE` (por defecto) o `EXAMEN`; un examen se publica en CORE como `academic.exam-scheduled.v1`. |
 | Crear período | `{ "anio", "numero", "fechaInicio", "fechaFin", "inscripcionDesde", "inscripcionHasta" }` | `201`; período creado. `numero` admite 1 o 2. |
 | Crear turno de examen | `{ "nombre", "fechaInicio", "fechaFin", "inscripcionDesde", "inscripcionHasta" }` | `201`; turno creado. |
-| Crear curso | `{ "codigo", "asignaturaId", "periodoId", "sedeId", "modalidad", "cupoMaximo", "fechaInicio", "fechaFin", "turno", "horaInicio", "horaFin", "diaSemana", "aulaId", "asistenciaMinima", "promedioMinimo" }` | `201`; crea el curso y sus condiciones de regularidad en una única transacción. |
+| Crear curso | `{ "codigo", "asignaturaId", "periodoId", "sedeId", "modalidad", "cupoMaximo", "fechaInicio", "fechaFin", "turno", "horaInicio", "horaFin", "diaSemana", "aulaId", "asistenciaMinima", "promedioMinimo" }` | `201`; crea el curso y sus condiciones de regularidad en una única transacción. `diaSemana` admite `MONDAY` a `SATURDAY`. |
 | Cambiar estado de curso | `{ "estado": "PLANIFICADO|EN_CURSO|FINALIZADO|CANCELADO" }` | `200`; curso actualizado. |
-| Cambiar horario de curso | `{ "aulaId", "diaSemana", "horaInicio", "horaFin" }` | `200`; curso actualizado después de revalidar aula y solapamiento. |
+| Cambiar horario de curso | `{ "aulaId", "diaSemana", "horaInicio", "horaFin" }` | `200`; curso actualizado después de revalidar aula y solapamiento. `diaSemana` admite `MONDAY` a `SATURDAY`. |
 | Asignar docente | `{ "docenteId", "rol": "TITULAR|ADJUNTO|AUXILIAR" }` | `201`; vínculo docente-curso. |
 | Inscribir alumno | `{ "alumnoId" }` | `201`; inscripción en estado `INSCRIPTO`. |
-| Cambiar inscripción | `{ "estado", "notaFinal"?, "fechaResultado"? }` | `200`; inscripción actualizada. Los campos opcionales pasan a ser obligatorios para un estado final. |
+| Cambiar inscripción | `{ "estado", "notaFinal"?, "fechaResultado"? }` | `200`; inscripción actualizada. `APROBADO` exige `notaFinal`; `DESAPROBADO` la admite nula (cursada desaprobada sin nota). Para `APROBADO`/`DESAPROBADO` sin `fechaResultado` se usa la fecha actual. |
 | Cargar nota final | `{ "notaFinal", "estado": "APROBADO|DESAPROBADO", "fechaResultado"? }` | `200`; nota publicada. Si falta fecha se usa la fecha actual. |
 | Editar regularidad | `{ "asistenciaMinima", "promedioMinimo" }` | `200`; devuelve `{ id, cursoId, codigo, asistenciaMinima, promedioMinimo }`. |
 
@@ -151,8 +152,8 @@ devuelve `{ "curso", "docentes", "inscripciones" }`; el listado de inscripciones
 alumno anida un resumen completo del curso. Todos los endpoints de negocio
 usan JSON.
 
-Salvo health, Swagger y login, la configuración actual exige
-`ROLE_ADMINISTRATIVO` o `ROLE_ACADEMIC_ADMIN` para todas las rutas anteriores.
+Salvo health, Swagger y login, todas las rutas anteriores requieren sesión local o JWT de CORE.
+Quién puede usar cada una está en `INTEGRACION_CORE.md`, "Permisos por ruta".
 
 ## Reglas de negocio consolidadas
 
@@ -180,7 +181,9 @@ Salvo health, Swagger y login, la configuración actual exige
 - Cursos y reservas: sólo admiten asignaturas de planes `ACTIVO` de carreras no inactivas.
 - Cursos: la fecha final debe ser posterior a la inicial y ambas deben caer dentro del
   período académico, que no puede haber finalizado; el código es único en el período; el
-  horario está entre las 07:00 y las 23:00 y el día de cursada debe ocurrir entre las
+  horario está entre las 07:00 y las 23:00; el día de cursada (`diaSemana`) va de `MONDAY`
+  a `SATURDAY` (los cursos no se dictan los domingos: `SUNDAY` responde HTTP 400 con
+  `BUSINESS_RULE_VIOLATION`, al crear y al cambiar el horario) y debe ocurrir entre las
   fechas; el aula debe pertenecer a la sede elegida. La hora de inicio debe corresponder
   al turno: `MAÑANA` antes de las 13:00, `TARDE` de 13:00 a 18:00 y `NOCHE` desde las 18:00.
 - Estados de curso: `PLANIFICADO` pasa a `EN_CURSO`, desde su fecha de inicio, o a
@@ -193,8 +196,10 @@ Salvo health, Swagger y login, la configuración actual exige
 - Correlatividad `REGULAR`: admite antecedente `REGULAR` o `APROBADO`.
   Correlatividad `APROBADA`: exige antecedente `APROBADO`.
 - Resultados: una nota está entre 0 y 10. Los estados finales son `APROBADO` o
-  `DESAPROBADO`; un resultado final necesita nota y fecha, que no puede ser futura. No se
-  cargan notas a una inscripción en `BAJA` ni en un curso cancelado.
+  `DESAPROBADO`. `APROBADO` necesita nota; `DESAPROBADO` puede no tenerla (cierre de un acta
+  de CURSADA desaprobada). La fecha de resultado no puede ser futura; si falta en un estado
+  final se usa la fecha actual del servidor. No se cargan notas a una inscripción en `BAJA`
+  ni en un curso cancelado.
 - Períodos y turnos: todo rango termina después de comenzar y no puede superponerse con
   otro del mismo tipo. El período comienza en el año indicado y es único por año y número;
   el nombre del turno es único. La inscripción debe cerrar antes o el mismo día del inicio
@@ -207,7 +212,9 @@ Enums expuestos: `EstadoAcademico = ACTIVA | BORRADOR | INACTIVA`,
 `EstadoCurso = PLANIFICADO | EN_CURSO | FINALIZADO | CANCELADO`,
 `EstadoInscripcionCurso = INSCRIPTO | CURSANDO | BAJA | REGULAR | LIBRE | APROBADO | DESAPROBADO`,
 `ModalidadCurso = PRESENCIAL | VIRTUAL | HIBRIDA`,
-`TurnoCurso = MAÑANA | TARDE | NOCHE`, `RolDocenteCurso = TITULAR | ADJUNTO | AUXILIAR`
+`TurnoCurso = MAÑANA | TARDE | NOCHE`,
+`diaSemana = MONDAY | TUESDAY | WEDNESDAY | THURSDAY | FRIDAY | SATURDAY` (`java.time.DayOfWeek` sin `SUNDAY`),
+`RolDocenteCurso = TITULAR | ADJUNTO | AUXILIAR`
 y `TipoUbicacion = AULA | AUDITORIO | COMEDOR | BIBLIOTECA`.
 
 ## Errores actuales
@@ -218,7 +225,11 @@ agregan `errors`, un objeto por campo.
 
 | Caso | HTTP | `code` |
 | --- | --- | --- |
-| Recurso inexistente | `404` | `RESOURCE_NOT_FOUND` |
+| Recurso inexistente (la ruta existe, el id no) | `404` | `RESOURCE_NOT_FOUND` |
+| Ruta inexistente | `404` | `ROUTE_NOT_FOUND` |
+| Método HTTP no soportado por la ruta | `405` | `METHOD_NOT_ALLOWED` (con header `Allow`) |
+| `Content-Type` no soportado | `415` | `UNSUPPORTED_MEDIA_TYPE` |
+| Otro error de protocolo HTTP | `4xx` | `BAD_REQUEST` |
 | Regla de negocio | `400` | `BUSINESS_RULE_VIOLATION` |
 | Validación de DTO, JSON mal formado o parámetro inválido | `400` | `VALIDATION_ERROR` |
 | Credenciales de login incorrectas | `401` | `INVALID_CREDENTIALS` |
@@ -264,6 +275,7 @@ mostrar opciones legibles, conservando el `id` como valor enviado:
 | Requerimiento | Estado actual | Uso o extensión recomendada |
 | --- | --- | --- |
 | Mostrar las materias/cursos de un alumno | Implementado. | Usar `GET /api/v1/planificacion/alumnos/{alumnoId}/inscripciones?periodoId={id}`. Devuelve cada inscripción junto con el curso, la asignatura y el período. |
+| Mostrar los cursos del docente ("Mis cursos") | Implementado (I-14). | `GET /api/v1/academic/planificacion/docentes/{docenteId}/cursos?periodoId={id}`. Devuelve `[{ docenteId, rol, curso: { id, codigo, asignatura{id,codigo,nombre}, periodo{…}, sedeId, sedeNombre, aulaId, aulaNombre, estado, turno, diaSemana, horaInicio, horaFin, inscriptosActivos, … } }]`, ordenado por período desc y código; sin cursos, `[]`. No hay que recorrer el listado de cursos. |
 | Mostrar correlatividades | Implementado. | Usar `GET /api/v1/academica/asignaturas/{asignaturaId}/correlatividades`. La regla también se valida al inscribir al alumno. |
 | Determinar si una asignatura pertenece a un plan/carrera | No existe una consulta puntual. | Usar `GET /api/v1/academica/carreras/{carreraId}/planes` y luego `GET /api/v1/academica/planes/{planId}/asignaturas`. Si no se conoce el ID de la carrera, obtenerlo con `GET /api/v1/academica/carreras`. Para filtrar cursos de un plan, comparar los `asignaturaId` del listado de cursos con los IDs de esas asignaturas. |
 | Mostrar el nombre de la asignatura en el listado de cursos | El listado devuelve solamente `asignaturaId`. El detalle de un curso ya trae el nombre. | Ampliar la respuesta de `GET /api/v1/planificacion/cursos` con `asignatura: { id, codigo, nombre }`; es preferible a hacer un detalle por cada curso. |
@@ -448,7 +460,7 @@ endpoint ya existente de correlatividades de la asignatura.
 
 `PUT /api/v1/planificacion/cursos/{cursoId}/horario`
 
-Recibe `aulaId`, `diaSemana`, `horaInicio` y `horaFin`. Reemplaza esos campos en `Curso` y devuelve el curso actualizado.
+Recibe `aulaId`, `diaSemana`, `horaInicio` y `horaFin`. Reemplaza esos campos en `Curso` y devuelve el curso actualizado. `diaSemana` debe ser de `MONDAY` a `SATURDAY`; un domingo se rechaza con `400 BUSINESS_RULE_VIOLATION`.
 
 ## Inscripciones y resultados
 
@@ -502,6 +514,19 @@ Respuesta:
 
 Los valores admitidos para `estado` son `INSCRIPTO`, `CURSANDO`, `BAJA`, `REGULAR`, `LIBRE`, `APROBADO` y `DESAPROBADO`. `notaFinal` puede ser nula o estar entre 0 y 10.
 
+Para `APROBADO` la `notaFinal` es obligatoria. Para `DESAPROBADO` puede omitirse o ser `null`:
+así se cierra una cursada desaprobada sin nota numérica (acta de CURSADA del módulo de actas, I-19).
+Si un estado final llega sin `fechaResultado`, se usa la fecha actual del servidor; si es un
+reintento del mismo resultado (mismo estado y nota), se conserva la fecha ya registrada. La fecha
+nunca puede ser futura. Un cambio de estado, nota o fecha a `APROBADO`/`DESAPROBADO` publica
+`academic.course-result.published.v1`; repetir la misma petición no lo vuelve a publicar.
+
+```json
+{ "estado": "DESAPROBADO", "notaFinal": null }
+```
+
+Un `APROBADO` sin nota o una fecha futura responden `400` con `BUSINESS_RULE_VIOLATION`.
+
 ### Notas finales para el portal docente
 
 La nota pertenece a `InscripcionCurso`: cada inscripción ya identifica un `cursoId` y un
@@ -528,11 +553,43 @@ incluidos los que todavía tienen `notaFinal: null`. Responde con una lista de o
 La nota debe estar entre 0 y 10, y el estado debe ser `APROBADO` o `DESAPROBADO`.
 Si se omite `fechaResultado`, se usa la fecha actual del servidor. La inscripción debe
 existir y no estar dada de baja. Una modificación publica el evento
-`resultado.publicado`; repetir la misma petición sin cambios no lo publica otra vez.
+`academic.course-result.published.v1` en CORE (cuando está habilitado); repetir la misma
+petición sin cambios no lo publica otra vez.
 
-Actualmente la seguridad del backend permite estas rutas a roles administrativos.
-La autorización del portal docente se define por separado del contrato de nombres
-y datos de esta API.
+La lectura `GET …/notas/{alumnoId}` la pueden hacer la administración, el docente asignado
+al curso, el propio alumno (`sub` = `alumnoId`) y el servicio de Docencia. La carga
+`PUT …/notas/{alumnoId}` y `PUT …/inscripciones/{alumnoId}` la pueden hacer la administración,
+el docente asignado al curso y el servicio de Docencia (G2) con su token de servicio por el
+gateway, si su claim `service` está en `CORE_DOCENCIA_SERVICES` (por defecto `teacher`). Por
+`PUT …/inscripciones/{alumnoId}` el servicio sólo puede informar `REGULAR`, `LIBRE`, `APROBADO`
+o `DESAPROBADO`; `BAJA`, `INSCRIPTO` y `CURSANDO` responden `400 BUSINESS_RULE_VIOLATION`.
+Ver "Permisos por ruta" en `INTEGRACION_CORE.md`.
+
+#### Fuente de verdad de la nota final (I-22)
+
+El módulo de actas (G2) es dueño del acta: su armado, su cierre y su detalle. Gestión
+Académica (G9) es la fuente de verdad del **resultado oficial de la cursada**: `estado`,
+`notaFinal` y `fechaResultado` de cada inscripción. Con ese estado se validan
+correlatividades y reinscripciones, y G9 publica `academic.course-result.published.v1` en
+CORE (I-03). G9 es el único productor de ese hecho: G2 no publica un evento propio de resultado.
+
+- G2 usa su token de servicio (`service=teacher`) y llama **siempre por el gateway**; la base es
+  `https://core-api-production-e458.up.railway.app/api/v1/academic`. Un `401` con code
+  `INVALID_GATEWAY_SIGNATURE` indica una llamada que no pasó por el gateway, no un token vencido.
+- Para "Mis cursos", G2 usa `GET …/planificacion/docentes/{docenteId}/cursos`; un `403` o `404`
+  sobre un curso puntual no debe abortar el listado.
+- Al cerrar un acta, G2 informa cada resultado a G9 por el gateway:
+  `PUT /api/v1/academic/planificacion/cursos/{cursoId}/notas/{alumnoId}` con
+  `{ "notaFinal", "estado": "APROBADO|DESAPROBADO", "fechaResultado"? }`, o
+  `PUT …/inscripciones/{alumnoId}` para `LIBRE`, `REGULAR` o `DESAPROBADO` sin nota.
+  `cursoId` es el id de curso de G9 y `alumnoId` el `userId` de CORE. Repetir la misma
+  petición no cambia nada ni republica el evento: G2 puede reintentar sin riesgo. Una
+  rectificación del acta se informa con un nuevo `PUT`.
+- El Portal de Alumnos (G1) muestra estado y nota desde G9, con el JWT del alumno:
+  `GET /api/v1/academic/planificacion/alumnos/{alumnoId}/inscripciones` (historial) o
+  `GET …/cursos/{cursoId}/notas/{alumnoId}`. Lo que G2 expone en `/results` es detalle del
+  acta y no reemplaza este dato.
+- Si los dos valores difieren, vale el de G9 y G2 debe reenviar el resultado.
 
 Para listar las inscripciones de un alumno se usa `GET /api/v1/planificacion/alumnos/{alumnoId}/inscripciones`; cada elemento incluye el mismo resumen de curso con sede y aula.
 
@@ -570,8 +627,7 @@ Si la asignatura no tiene correlativas, `condiciones` es una lista vacía. Cada 
 de `materiasCorrelativas` contiene el `id`, `codigo` y `nombre` vigentes de la asignatura
 requerida, y la lista se ordena por `id`. `APROBADA` requiere que la asignatura
 correlativa esté aprobada; `REGULAR` admite que esté regular o aprobada. El endpoint
-requiere `ROLE_ADMINISTRATIVO` o `ROLE_ACADEMIC_ADMIN`, por lo que el Portal de
-Docencia puede consumirlo con sus credenciales actuales. La misma validación se
+lo pueden leer la administración, `STUDENT` y `TEACHER`. La misma validación se
 ejecuta al crear una inscripción.
 
 ## Calendario: turnos de examen
@@ -615,7 +671,14 @@ La respuesta actual contiene `nombre` (no `titulo`) y las fechas del turno y de 
 
 ## Evento de notificación de resultado
 
-Al publicar un resultado final (`APROBADO` o `DESAPROBADO` con `fechaResultado`), el servicio construye este evento. Si `ANALYTICS_QUEUE_ENABLED=true`, lo publica como JSON en RabbitMQ después de confirmar la transacción. Los reintentos del mismo alumno y curso conservan `eventId` para que Analítica pueda deduplicarlos.
+> **Obsoleto.** El evento oficial del resultado de cursada es `academic.course-result.published.v1`,
+> publicado por M9 en CORE (`POST /internal/v1/events`, `source` = `academic`); ver "Publicación" en
+> `INTEGRACION_CORE.md`. El JSON siguiente es el formato legado del publicador Rabbit propio
+> (`ANALYTICS_QUEUE_ENABLED`, exchange `academica.eventos`), que está apagado y no puede usarse con el
+> RabbitMQ de CORE. Docencia (G2) no publica un evento propio de resultado: informa el resultado a M9
+> con los `PUT` de "Fuente de verdad de la nota final (I-22)" y M9 lo publica.
+
+Al publicar un resultado final (`APROBADO` o `DESAPROBADO`; `fechaResultado` siempre viene informada), el servicio construye este evento. Si `ANALYTICS_QUEUE_ENABLED=true`, lo publica como JSON en RabbitMQ después de confirmar la transacción. Los reintentos del mismo alumno y curso conservan `eventId` para que Analítica pueda deduplicarlos. En una cursada desaprobada sin nota, `payload.notaFinal` es `null` y `aprobado` es `false`. Sólo se publica cuando cambia el estado, la nota o la fecha.
 
 ```json
 {
@@ -665,6 +728,7 @@ Enumeraciones usadas por estos modelos:
 - `EstadoCurso`: `PLANIFICADO`, `EN_CURSO`, `FINALIZADO`, `CANCELADO`.
 - `TurnoCurso`: `TARDE`, `MAÑANA`, `NOCHE`. En `POST /api/v1/planificacion/cursos`, los tres campos son obligatorios y `horaFin` debe ser posterior a `horaInicio`. Los cursos anteriores a esta ampliación pueden devolver `null` en esos campos hasta completar sus datos.
 - `EstadoInscripcionCurso`: `INSCRIPTO`, `CURSANDO`, `BAJA`, `REGULAR`, `LIBRE`, `APROBADO`, `DESAPROBADO`.
+- `diaSemana` (`DayOfWeek`): `MONDAY`, `TUESDAY`, `WEDNESDAY`, `THURSDAY`, `FRIDAY`, `SATURDAY`. M9 rechaza `SUNDAY` al crear o reprogramar un curso, y la base tiene el check `ck_cursos_dia_semana` (migración 11).
 - `RolDocenteCurso`: `TITULAR`, `ADJUNTO`, `AUXILIAR`.
 - `Correlatividad.Tipo`: `REGULAR`, `APROBADA`.
 - `ModalidadCurso` y `EstadoAcademico`: replicar los valores del servicio antes de intercambiar esos campos.

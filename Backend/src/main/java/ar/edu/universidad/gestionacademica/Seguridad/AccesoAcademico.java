@@ -1,5 +1,7 @@
 package ar.edu.universidad.gestionacademica.Seguridad;
 
+import ar.edu.universidad.gestionacademica.Entidades.EstadoInscripcionCurso;
+import ar.edu.universidad.gestionacademica.Excepciones.ReglaNegocioException;
 import ar.edu.universidad.gestionacademica.Repositorios.CursoDocenteRepositorio;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.AccessDeniedException;
@@ -23,7 +25,13 @@ import java.util.stream.Collectors;
  *   <li>Escritura administrativa: ACADEMIC_ADMIN o academic:manage (y el ADMINISTRATIVO de la sesión local).</li>
  *   <li>STUDENT y TEACHER no traen permisos académicos: se valida que el recurso sea suyo.
  *       El alumno es el mismo {@code sub}; el docente tiene que estar asignado al curso.</li>
- *   <li>/internal/v1/** sólo admite tokens de servicio (claim {@code service}).</li>
+ *   <li>El servicio de Docencia (G2, claim {@code service} en {@code core.docencia.services}, por
+ *       defecto {@code teacher}) llama por el gateway de CORE a /api/v1/**: lee catálogos, cursos,
+ *       alumnos y notas, lista los cursos de un docente y carga el resultado final (I-14, I-22).
+ *       Nada administrativo, ni la regularidad, ni /internal/v1/**.</li>
+ *   <li>/internal/v1/** sólo admite tokens de servicio (claim {@code service}) de la lista
+ *       {@code core.internal.allowed-services}: por defecto {@code backoffice} y {@code analytics}.
+ *       Si la lista se configura vacía, entra cualquier token de servicio.</li>
  * </ul>
  */
 @Component
@@ -35,24 +43,28 @@ public class AccesoAcademico {
             "academic:manage");
     static final Set<String> ALUMNO = Set.of("STUDENT", "ROLE_STUDENT");
     static final Set<String> DOCENTE = Set.of("TEACHER", "ROLE_TEACHER");
+    static final Set<EstadoInscripcionCurso> RESULTADOS_DE_SERVICIO = Set.of(EstadoInscripcionCurso.REGULAR,
+            EstadoInscripcionCurso.LIBRE, EstadoInscripcionCurso.APROBADO, EstadoInscripcionCurso.DESAPROBADO);
 
     private final CursoDocenteRepositorio docentes;
     private final Set<String> serviciosPermitidos;
+    private final Set<String> serviciosDocencia;
 
     public AccesoAcademico(CursoDocenteRepositorio docentes,
-                           @Value("${core.internal.allowed-services:}") String serviciosPermitidos) {
+                           @Value("${core.internal.allowed-services:backoffice,analytics}") String serviciosPermitidos,
+                           @Value("${core.docencia.services:teacher}") String serviciosDocencia) {
         this.docentes = docentes;
-        this.serviciosPermitidos = Arrays.stream(serviciosPermitidos.split(","))
-                .map(String::trim).filter(s -> !s.isEmpty()).collect(Collectors.toUnmodifiableSet());
+        this.serviciosPermitidos = lista(serviciosPermitidos);
+        this.serviciosDocencia = lista(serviciosDocencia);
     }
 
     public AuthorizationManager<RequestAuthorizationContext> administrativo() {
         return regla((auth, ctx) -> esAdministrativo(auth));
     }
 
-    /** Lectura de catálogos para portales: administración, alumnos y docentes. */
-    public AuthorizationManager<RequestAuthorizationContext> lector() {
-        return regla((auth, ctx) -> esAdministrativo(auth) || tiene(auth, ALUMNO) || tiene(auth, DOCENTE));
+    /** Catálogos de los portales: administración, alumnos, docentes y el servicio de Docencia (I-14). */
+    public AuthorizationManager<RequestAuthorizationContext> lectorOServicioDeDocencia() {
+        return regla((auth, ctx) -> esLector(auth) || esServicioDeDocencia(auth));
     }
 
     public AuthorizationManager<RequestAuthorizationContext> administrativoOAlumno() {
@@ -63,14 +75,33 @@ public class AccesoAcademico {
         return regla((auth, ctx) -> esAdministrativo(auth) || dictaElCurso(auth, ctx.getVariables().get("cursoId")));
     }
 
+    /**
+     * Datos de un curso (detalle, docentes, alumnos, notas) y resultado final de la cursada (PUT de nota
+     * e inscripción, I-22): administración, el docente del curso o el servicio de Docencia (I-14).
+     */
+    public AuthorizationManager<RequestAuthorizationContext> administrativoDocenteDelCursoOServicioDeDocencia() {
+        return regla((auth, ctx) -> esAdministrativo(auth)
+                || dictaElCurso(auth, ctx.getVariables().get("cursoId"))
+                || esServicioDeDocencia(auth));
+    }
+
     public AuthorizationManager<RequestAuthorizationContext> administrativoOAlumnoPropio() {
         return regla((auth, ctx) -> esAdministrativo(auth) || esElAlumno(auth, ctx.getVariables().get("alumnoId")));
     }
 
-    public AuthorizationManager<RequestAuthorizationContext> administrativoDocenteOAlumnoPropio() {
+    /** Nota de un alumno: administración, docente del curso, el propio alumno o el servicio de Docencia. */
+    public AuthorizationManager<RequestAuthorizationContext> administrativoDocenteAlumnoPropioOServicioDeDocencia() {
         return regla((auth, ctx) -> esAdministrativo(auth)
                 || esElAlumno(auth, ctx.getVariables().get("alumnoId"))
-                || dictaElCurso(auth, ctx.getVariables().get("cursoId")));
+                || dictaElCurso(auth, ctx.getVariables().get("cursoId"))
+                || esServicioDeDocencia(auth));
+    }
+
+    /** Cursos de un docente (I-14): administración, el propio docente ({@code sub}) o el servicio de Docencia. */
+    public AuthorizationManager<RequestAuthorizationContext> administrativoDocentePropioOServicioDeDocencia() {
+        return regla((auth, ctx) -> esAdministrativo(auth)
+                || esElDocente(auth, ctx.getVariables().get("docenteId"))
+                || esServicioDeDocencia(auth));
     }
 
     public AuthorizationManager<RequestAuthorizationContext> servicioInterno() {
@@ -88,13 +119,34 @@ public class AccesoAcademico {
         }
     }
 
+    /**
+     * I-14: el servicio de Docencia sólo informa resultados de cursada. No puede dar de baja,
+     * reinscribir ni volver a CURSANDO una inscripción: eso es de la administración o del alumno.
+     */
+    public void validarResultadoDeServicio(EstadoInscripcionCurso estado) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (!esAdministrativo(auth) && esServicioDeDocencia(auth) && !RESULTADOS_DE_SERVICIO.contains(estado)) {
+            throw new ReglaNegocioException("El servicio de Docencia sólo puede informar REGULAR, LIBRE, APROBADO "
+                    + "o DESAPROBADO; " + estado + " lo gestiona Gestión Académica");
+        }
+    }
+
     public boolean esAdministrativo(Authentication auth) {
         return tiene(auth, ADMINISTRATIVAS);
+    }
+
+    private boolean esLector(Authentication auth) {
+        return esAdministrativo(auth) || tiene(auth, ALUMNO) || tiene(auth, DOCENTE);
     }
 
     private boolean esElAlumno(Authentication auth, String alumnoId) {
         String sujeto = sujetoCore(auth);
         return tiene(auth, ALUMNO) && sujeto != null && sujeto.equals(alumnoId);
+    }
+
+    private boolean esElDocente(Authentication auth, String docenteId) {
+        String sujeto = sujetoCore(auth);
+        return tiene(auth, DOCENTE) && sujeto != null && sujeto.equals(docenteId);
     }
 
     private boolean dictaElCurso(Authentication auth, String cursoId) {
@@ -110,6 +162,17 @@ public class AccesoAcademico {
     /** Sólo los usuarios de CORE tienen un sub que coincide con alumnoId y docenteId. */
     private static String sujetoCore(Authentication auth) {
         return auth instanceof JwtAuthenticationToken jwt ? jwt.getToken().getSubject() : null;
+    }
+
+    /** Lista vacía = ningún servicio (a diferencia de /internal/v1, acá no hay comodín). */
+    private boolean esServicioDeDocencia(Authentication auth) {
+        String servicio = servicio(auth);
+        return servicio != null && serviciosDocencia.contains(servicio);
+    }
+
+    private static Set<String> lista(String valores) {
+        return Arrays.stream(valores.split(",")).map(String::trim).filter(s -> !s.isEmpty())
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     private static String servicio(Authentication auth) {

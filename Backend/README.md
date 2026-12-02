@@ -120,6 +120,11 @@ académicas vacías, `docker/init/02-datos-prueba.sql` carga datos de
 demostración coherentes con las reglas de negocio, incluidos planes 2025 y 2026 activos
 y un plan 2027 planificado. Sus fechas fijas fueron pensadas para fines de 2026.
 
+Los cursos se dictan de lunes a sábado. Para una base existente (Railway/Supabase), aplicar
+`docker/migrations/11-cursos-sin-domingo.sql`: lista los cursos con `dia_semana` fuera de
+`MONDAY`..`SATURDAY` (incluidos los cancelados) y, si no hay ninguno, agrega el check
+`ck_cursos_dia_semana`. Si hay cursos en domingo, primero hay que corregirlos a mano.
+
 ### Conectar al PostgreSQL de Docker
 
 Desde esta carpeta, iniciá Docker y el perfil local:
@@ -171,18 +176,19 @@ reemplazar la autenticación local por OAuth2/SSO de la universidad.
 | GET | `/api/v1/planificacion/aulas/{id}/agenda?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` | Consultar cursos y asignaciones puntuales de un aula dentro de un rango inclusivo |
 | GET | `/api/v1/planificacion/asignaturas/{id}/agenda?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` | Consultar horarios ocupados por una asignatura en el rango indicado |
 | POST / GET | `/api/v1/planificacion/periodos` | Crear/listar cuatrimestres |
-| POST / GET | `/api/v1/planificacion/cursos` | Crear/listar cursos; admite `?periodoId=`. Al crear requiere horario, aula, `asistenciaMinima` y `promedioMinimo`. |
+| POST / GET | `/api/v1/planificacion/cursos` | Crear/listar cursos; admite `?periodoId=`. Al crear requiere horario, aula, `asistenciaMinima` y `promedioMinimo`. El día de cursada va de lunes a sábado. |
 | GET | `/api/v1/planificacion/cursos/{id}` | Consultar curso, docentes e inscripciones |
 | GET | `/api/v1/planificacion/cursos/{id}/docentes` | Listar docentes asignados al curso |
 | GET | `/api/v1/planificacion/cursos/{id}/alumnos` | Listar alumnos inscriptos y sus resultados |
 | PUT | `/api/v1/planificacion/cursos/{id}/estado` | Actualizar estado del curso |
 | POST | `/api/v1/planificacion/cursos/{id}/docentes` | Asignar docente externo al curso |
 | POST | `/api/v1/planificacion/cursos/{id}/inscripciones` | Inscribir alumno |
-| PUT | `/api/v1/planificacion/cursos/{id}/inscripciones/{alumnoId}` | Actualizar estado o resultado de la inscripción |
+| PUT | `/api/v1/planificacion/cursos/{id}/inscripciones/{alumnoId}` | Actualizar estado o resultado de la inscripción (`DESAPROBADO` admite nota nula; sin fecha se usa la actual) |
 | GET | `/api/v1/planificacion/alumnos/{alumnoId}/inscripciones?periodoId={id}` | Listar inscripciones de un alumno; el período es opcional |
+| GET | `/api/v1/planificacion/docentes/{docenteId}/cursos?periodoId={id}` | Cursos que dicta un docente, con su rol; el período es opcional |
 | GET | `/api/v1/planificacion/cursos/{id}/notas` | Listar notas finales de alumnos inscriptos |
 | GET / PUT | `/api/v1/planificacion/cursos/{id}/notas/{alumnoId}` | Consultar o cargar la nota final de un alumno |
-| PUT | `/api/v1/planificacion/cursos/{id}/horario` | Actualizar día, aula y horas del curso |
+| PUT | `/api/v1/planificacion/cursos/{id}/horario` | Actualizar día (lunes a sábado), aula y horas del curso |
 | POST / GET | `/api/v1/planificacion/turnos-examen` | Crear/listar turnos |
 | GET | `/api/v1/regularidad/cursos/{cursoId}` | Consultar los mínimos de regularidad del curso, sin datos de alumno |
 | PUT | `/api/v1/regularidad/cursos/{cursoId}` | Crear o actualizar los mínimos de regularidad del curso |
@@ -194,7 +200,13 @@ Salvo health, Swagger y login, todas las rutas requieren una sesión local o un 
 La administración (`ADMINISTRATIVO` local, `ACADEMIC_ADMIN` o `academic:manage`) accede a
 todo `/api/v1/**`. Con JWT de CORE, `STUDENT` y `TEACHER` leen los catálogos y sólo acceden
 a sus propios datos: el alumno a sus inscripciones y notas, el docente a los cursos que dicta.
-`/internal/v1/**` sólo admite tokens de servicio. Un usuario local con permiso `USUARIO`
+`/internal/v1/**` (sólo GET) sólo admite tokens de servicio de CORE cuyo claim `service` esté en
+`CORE_INTERNAL_ALLOWED_SERVICES` (por defecto `backoffice` y `analytics`). El servicio de Docencia
+(G2; claim `service` en `CORE_DOCENCIA_SERVICES`, por defecto `teacher`) entra sólo por el gateway:
+lee los catálogos, los datos de los cursos y `docentes/{docenteId}/cursos`, y carga el resultado
+final con los `PUT` de nota e inscripción (por inscripción sólo `REGULAR`, `LIBRE`, `APROBADO` o
+`DESAPROBADO`). Nada administrativo, ni la regularidad, ni `/internal/v1` (I-14, I-22).
+Un usuario local con permiso `USUARIO`
 recibe HTTP 403, aunque puede consultar `/api/auth/me` y cerrar su sesión. La tabla completa
 está en [`docs/INTEGRACION_CORE.md`](docs/INTEGRACION_CORE.md).
 

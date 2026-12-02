@@ -115,6 +115,9 @@ CREATE TABLE cursos (
     dia_semana VARCHAR(20) NOT NULL,
     aula_id BIGINT NOT NULL REFERENCES aulas(id),
     CONSTRAINT ck_cursos_horas CHECK (hora_fin > hora_inicio),
+    -- Los cursos se dictan de lunes a sábado (I-21; ver migrations/11-cursos-sin-domingo.sql).
+    CONSTRAINT ck_cursos_dia_semana CHECK (dia_semana IN ('MONDAY', 'TUESDAY', 'WEDNESDAY',
+                                                          'THURSDAY', 'FRIDAY', 'SATURDAY')),
     CONSTRAINT uk_curso_periodo_codigo UNIQUE (periodo_id, codigo)
 );
 

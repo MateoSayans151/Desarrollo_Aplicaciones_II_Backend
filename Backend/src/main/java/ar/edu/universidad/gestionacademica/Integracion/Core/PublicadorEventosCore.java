@@ -25,11 +25,16 @@ import java.util.UUID;
  * Eventos del catálogo: academic.exam-scheduled.v1 (examId, subjectId, startAt, endAt, siteId,
  * locationId) y academic.term-defined.v1 (termId, startDate, endDate). Se pueden sumar campos:
  * CORE los distribuye sin cambios.
+ * <p>
+ * academic.course-result.published.v1 (I-03) lo arma {@link PublicadorResultadosCursada}; todavía
+ * no está en el catálogo de CORE, por eso va detrás de su propio flag
+ * ({@link #resultadosCursadaHabilitados()}).
  */
 @Component
 public class PublicadorEventosCore {
     public static final String PERIODO_DEFINIDO = "academic.term-defined.v1";
     public static final String EXAMEN_PROGRAMADO = "academic.exam-scheduled.v1";
+    public static final String RESULTADO_CURSADA = "academic.course-result.published.v1";
     static final String SOURCE = "academic";
     static final String SERVICIO = "academic-service";
 
@@ -55,6 +60,14 @@ public class PublicadorEventosCore {
     /** false con CORE_EVENTS_PUBLISH_ENABLED=false: {@link #registrar} no hace nada. */
     public boolean habilitado() {
         return propiedades.publishEnabled();
+    }
+
+    /**
+     * true sólo con CORE_EVENTS_PUBLISH_ENABLED=true y CORE_COURSE_RESULT_EVENTS_ENABLED=true: CORE
+     * rechaza un tipo que no está en su catálogo y no tiene sentido llenar el outbox de rechazos.
+     */
+    public boolean resultadosCursadaHabilitados() {
+        return propiedades.publishEnabled() && propiedades.courseResultEnabled();
     }
 
     /**

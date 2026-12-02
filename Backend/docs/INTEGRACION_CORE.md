@@ -82,15 +82,26 @@ contenido no se duplica; con contenido distinto responde 409. Obligatorios en `d
 
 - `academic.exam-scheduled.v1`: `examId`, `subjectId`, `startAt`, `endAt`, `siteId`, `locationId`.
 - `academic.term-defined.v1`: `termId`, `startDate`, `endDate`.
+- `academic.course-result.published.v1` (I-03, **pendiente de catálogo**): `courseId`, `subjectId`,
+  `termId`, `studentId`, `enrollmentId`, `status` (`APROBADO`|`DESAPROBADO`), `finalGrade`
+  (número o `null`), `passed` (boolean) y `resultDate` (AAAA-MM-DD). Todos los ids como texto;
+  `siteId` es el UUID de Backoffice (`null` si la sede no está sincronizada). Informativos:
+  `courseCode`, `subjectCode`, `subjectName`, `academicSiteId` (el `sedeId` local de
+  `/internal/v1/resultados-cursada`) y `siteName`. `subject` = `course/{cursoId}/student/{alumnoId}`.
 
-Se pueden sumar campos: CORE los distribuye sin cambios.
+Se pueden sumar campos: CORE los distribuye sin cambios. Ante un 400, 404, 409 o 422 el evento
+queda `RECHAZADO` sin reintentos; ante 401, 403, 408, 429, 5xx o error de red se reintenta (hasta
+50 veces) y se frena la cola para no desordenar.
 
-### Rutas internas para Backoffice
+### Rutas internas para otros módulos (Backoffice y Analítica)
 
-Backoffice llama directo a `/internal/v1/**`, sin gateway ni `X-Core-Signature`. Se valida el
-JWT como siempre y además que el claim `service` sea exactamente `backoffice` (su token trae
-`sub: "service:backoffice"` y `clientId: "backoffice-service"`). Los tokens de personas no
-traen `service`.
+Backoffice y Analítica llaman directo a `/internal/v1/**`, sin gateway ni `X-Core-Signature`.
+Se valida el JWT como siempre y además que el claim `service` sea exactamente uno de
+`CORE_INTERNAL_ALLOWED_SERVICES` (por defecto `backoffice,analytics`). El token de Backoffice
+trae `service: "backoffice"` (`sub: "service:backoffice"`, `clientId: "backoffice-service"`); el
+de Analítica, `service: "analytics"` según el seed de CORE. El `clientId` no sirve como valor.
+Los tokens de personas no traen `service`. Rutas y respuestas: `INTEGRACION_BACKOFFICE.md`,
+"Rutas internas que exponemos".
 
 ### Permisos
 
@@ -113,6 +124,7 @@ Ya tiene `events:publish`, `webhooks:manage` y `backoffice:read`.
 | `backoffice.location.upserted.v1` | Consumimos | `academic.locations.v1` (creada por CORE). Implementado; ver `INTEGRACION_BACKOFFICE.md`. |
 | `academic.exam-scheduled.v1` | Publicamos | En el catálogo; `source` = `academic`. |
 | `academic.term-defined.v1` | Publicamos | En el catálogo; `source` = `academic`. |
+| `academic.course-result.published.v1` | Publicamos | **Pendiente de catálogo** (I-03, pedido a CORE); `source` = `academic`. M9 es el único productor: Docencia informa el resultado por `PUT` y no publica `teacher.course-result-published.v1`. |
 
 Se consume con ack manual y deduplicando por `eventId`. No se declaran colas ni bindings
 desde el código. No hace falta la cola `academic.regularity.v1` que habíamos propuesto.
@@ -129,27 +141,37 @@ desde el código. No hace falta la cola `academic.regularity.v1` que habíamos p
 | Firma del gateway | **Implementada** (`X-Core-Signature`, tolerancia `CORE_GATEWAY_SIGNATURE_TOLERANCE`, 5 min). Se activa al cargar `CORE_GATEWAY_SIGNATURE_SECRET`. Acepta timestamp en segundos, milisegundos o ISO-8601. |
 | Autorización por rol y propiedad | **Implementada.** Ver la tabla de permisos más abajo. |
 | Propagación de `X-Correlation-Id` | **Implementada:** se toma o genera, vuelve en toda respuesta, aparece en los logs y viaja en las llamadas a Backoffice. |
-| Rutas `/internal/v1/**` | **Implementadas:** `carreras`, `carreras/con-ultimo-plan-activo`, `carreras/{id}/planes` y `planes/{id}/asignaturas`. Sólo `service=backoffice` (`CORE_INTERNAL_ALLOWED_SERVICES`). |
+| Rutas `/internal/v1/**` | **Implementadas (sólo GET):** `carreras`, `carreras/con-ultimo-plan-activo`, `carreras/{id}/planes`, `planes/{id}/asignaturas`, `periodos`, `sedes`, `cursos?periodoId=`, `cursos/{id}` y `resultados-cursada?periodoId=&cursoId=`. Sólo `service=backoffice` y `service=analytics` (`CORE_INTERNAL_ALLOWED_SERVICES`; I-16). |
+| Servicio de Docencia (G2) | **Implementado (I-14, I-22):** el token de servicio de G2 (claim `service` en `CORE_DOCENCIA_SERVICES`, por defecto `teacher`) entra sólo por el gateway. Lee catálogos, `cursos/{id}` (docentes, alumnos, notas) y `docentes/{docenteId}/cursos`, y carga el resultado final con los dos `PUT` (por inscripción, sólo `REGULAR`, `LIBRE`, `APROBADO` o `DESAPROBADO`; otro estado responde 400). No puede hacer nada administrativo, ni editar la regularidad, ni usar `/internal/v1`. |
+| `academic.course-result.published.v1` | **Implementado** detrás de `CORE_EVENTS_PUBLISH_ENABLED` y `CORE_COURSE_RESULT_EVENTS_ENABLED` (I-03): cuando un `PUT …/notas/{alumnoId}` o `PUT …/inscripciones/{alumnoId}` cambia un resultado final, se guarda en el outbox en la misma transacción (listener `BEFORE_COMMIT`). Repetir el mismo `PUT` no lo republica. Falta que CORE lo agregue al catálogo. Backfill: `GET /internal/v1/resultados-cursada`. |
+| Errores de ruta | 404 de ruta inexistente → `ROUTE_NOT_FOUND`; id inexistente → `RESOURCE_NOT_FOUND`; 405 → `METHOD_NOT_ALLOWED`; 415 → `UNSUPPORTED_MEDIA_TYPE` (G5-9). |
 | Eventos `teacher.*` | **Consumo implementado** detrás de `TEACHER_EVENTS_ENABLED`: filtra `teacher.attendance.recorded.v1` y `teacher.exam-result.published.v1`, deduplica y guarda el mensaje completo en `eventos_recibidos.payload`. **Falta aplicarlos**: Docencia todavía no definió el contrato de `data`. |
 | `academic.term-defined.v1` | **Implementado** detrás de `CORE_EVENTS_PUBLISH_ENABLED`: al crear un período se guarda en el outbox `eventos_publicados` y se envía a CORE cada 15 s, con reintentos. `termId` es el id del período. |
 | `academic.exam-scheduled.v1` | **Implementado** detrás de `CORE_EVENTS_PUBLISH_ENABLED`: al crear una asignación de aula con `tipo: "EXAMEN"`. `examId` = id de la asignación, `subjectId` = id de la asignatura, `startAt`/`endAt` en ISO-8601 con hora de Argentina, `siteId`/`locationId` = UUID de Backoffice. Suma `subjectCode`, `subjectName`, `locationName`, `studentCount` y, si la fecha cae en un turno, `examTermId` y `examTermName`. Con la publicación activa, un examen en un aula sin ids de Backoffice se rechaza (400). |
-| Analítica (legado) | El publicador Rabbit propio no cumple el contrato y no puede usarse con el RabbitMQ de CORE. |
+| Analítica (legado) | El publicador Rabbit propio no cumple el contrato y no puede usarse con el RabbitMQ de CORE. Reemplazado por `academic.course-result.published.v1`. |
 | Frontend | Usa `/api/v1/**` y sigue llamando directo al backend con sesión local hasta tener el login de CORE. |
 
 ## Permisos por ruta
 
 | Ruta | Quién |
 | --- | --- |
-| `GET /api/v1/academica/**`, `periodos`, `turnos-examen`, `cursos` (listado), `sedes/**`, agendas, `GET /api/v1/regularidad/cursos/{id}` | Administración, `STUDENT` y `TEACHER`. |
-| `GET cursos/{id}`, `/docentes`, `/alumnos`, `/notas` | Administración o el docente asignado al curso. |
-| `PUT cursos/{id}/notas/{alumnoId}`, `PUT cursos/{id}/inscripciones/{alumnoId}`, `PUT /api/v1/regularidad/cursos/{id}` | Administración o el docente asignado al curso. |
-| `GET cursos/{id}/notas/{alumnoId}` | Administración, el docente del curso o el propio alumno. |
+| `GET /api/v1/academica/**`, `periodos`, `turnos-examen`, `cursos` (listado), `sedes/**`, agendas, `GET /api/v1/regularidad/cursos/{id}` | Administración, `STUDENT`, `TEACHER` y el servicio de Docencia. |
+| `GET cursos/{id}`, `/docentes`, `/alumnos`, `/notas` | Administración, el docente asignado al curso o el servicio de Docencia. |
+| `PUT cursos/{id}/notas/{alumnoId}`, `PUT cursos/{id}/inscripciones/{alumnoId}` | Administración, el docente asignado al curso o el servicio de Docencia (claim `service` en `CORE_DOCENCIA_SERVICES`; I-14, I-22). |
+| `PUT /api/v1/regularidad/cursos/{id}` | Administración o el docente asignado al curso. |
+| `GET cursos/{id}/notas/{alumnoId}` | Administración, el docente del curso, el propio alumno o el servicio de Docencia. |
+| `GET docentes/{docenteId}/cursos?periodoId=` | Administración, el propio docente (`TEACHER` con `sub` = `docenteId`) o el servicio de Docencia (I-14). |
 | `GET alumnos/{alumnoId}/inscripciones` | Administración o el propio alumno (`sub`). |
 | `POST cursos/{id}/inscripciones` | Administración, o un `STUDENT` con `alumnoId` igual a su `sub`. |
 | Todo lo demás bajo `/api/v1/**` | Administración: `ACADEMIC_ADMIN`, `academic:manage` o el `ADMINISTRATIVO` local. |
-| `GET /internal/v1/**` | Sólo el token de servicio de Backoffice (claim `service` = `backoffice`). |
+| `GET /internal/v1/**` | Sólo tokens de servicio con claim `service` en `CORE_INTERNAL_ALLOWED_SERVICES` (por defecto `backoffice` y `analytics`). Personas y sesión local: 403. |
 
 Un docente "dicta" un curso cuando su `sub` figura como `docenteId` en `curso_docentes`.
+Los tokens de servicio que llaman a `/api/v1/**` tienen que pasar por el gateway
+(`https://core-api-production-e458.up.railway.app/api/v1/academic/...`). Con
+`CORE_GATEWAY_SIGNATURE_SECRET` cargado, una llamada directa responde 401 con code
+`INVALID_GATEWAY_SIGNATURE` y un detail que indica llamar por el gateway. Ese 401 no es un token
+vencido (que responde code `UNAUTHORIZED`): el cliente no debe descartar su token.
 
 ## Variables de entorno (Railway)
 
@@ -163,9 +185,14 @@ Un docente "dicta" un curso cuando su `sub` figura como `docenteId` en `curso_do
 | `TEACHER_EVENTS_ENABLED` | `true` |
 | `CORE_EVENTS_PUBLISH_ENABLED` | `true` |
 | `LOG_FORMAT` | `json` (logs filtrables en Railway; ver "Logs" en el README del backend) |
+| `CORE_COURSE_RESULT_EVENTS_ENABLED` | `false` hasta que CORE confirme `academic.course-result.published.v1` en el catálogo; después `true` (I-03). |
+
+`CORE_DOCENCIA_SERVICES` (claim `service` del servicio de Docencia) vale `teacher` por defecto,
+que es el claim real del token de G2: no hace falta cargarla salvo que cambie.
 
 El resto (URLs de CORE, `CORE_SERVICE_CLIENT_ID`, `CORE_INTERNAL_ALLOWED_SERVICES`) ya tiene el
-valor correcto por defecto. Antes del primer despliegue, correr
+valor correcto por defecto. `CORE_INTERNAL_ALLOWED_SERVICES` vale `backoffice,analytics`: si está
+fijada en Railway, borrarla o ponerla en ese valor (vacía deja entrar a cualquier token de servicio). Antes del primer despliegue, correr
 `docker/migrations/09-eventos-core.sql` y `10-asignacion-tipo.sql` si la base no usa
 `DDL_AUTO=update`.
 
@@ -176,6 +203,12 @@ que una instancia local consumiría mensajes destinados a producción.
 
 1. Acordar con Docencia el `data` de sus eventos y aplicarlos (asistencia y notas).
 2. Migrar el frontend al login de CORE y al gateway (pasarle a CORE el origen real del front).
+3. I-14/I-22: que G2 llame por el gateway con su token `teacher` y deje de publicar su propio
+   evento de resultado; que G1 lea estado y nota de M9 en lugar de `/results` de M2.
+4. I-03: que CORE agregue `academic.course-result.published.v1` al catálogo para prender
+   `CORE_COURSE_RESULT_EVENTS_ENABLED`.
+5. I-16: que G7 confirme que su token trae `service: "analytics"` y que los shapes de las rutas
+   internas le sirven.
 
 ## Cómo pedir endpoints de otros módulos
 
