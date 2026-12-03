@@ -201,7 +201,8 @@ La administración (`ADMINISTRATIVO` local, `ACADEMIC_ADMIN` o `academic:manage`
 todo `/api/v1/**`. Con JWT de CORE, `STUDENT` y `TEACHER` leen los catálogos y sólo acceden
 a sus propios datos: el alumno a sus inscripciones y notas, el docente a los cursos que dicta.
 `/internal/v1/**` (sólo GET) sólo admite tokens de servicio de CORE cuyo claim `service` esté en
-`CORE_INTERNAL_ALLOWED_SERVICES` (por defecto `backoffice` y `analytics`). El servicio de Docencia
+`CORE_INTERNAL_ALLOWED_SERVICES` (por defecto `backoffice` y `analytics`; vacía, no entra ningún
+servicio). El servicio de Docencia
 (G2; claim `service` en `CORE_DOCENCIA_SERVICES`, por defecto `teacher`) entra sólo por el gateway:
 lee los catálogos, los datos de los cursos y `docentes/{docenteId}/cursos`, y carga el resultado
 final con los `PUT` de nota e inscripción (por inscripción sólo `REGULAR`, `LIBRE`, `APROBADO` o

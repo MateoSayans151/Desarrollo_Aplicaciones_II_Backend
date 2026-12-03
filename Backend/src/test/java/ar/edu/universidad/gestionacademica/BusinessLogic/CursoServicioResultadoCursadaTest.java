@@ -3,6 +3,7 @@ package ar.edu.universidad.gestionacademica.BusinessLogic;
 import ar.edu.universidad.gestionacademica.Entidades.*;
 import ar.edu.universidad.gestionacademica.Excepciones.ReglaNegocioException;
 import ar.edu.universidad.gestionacademica.Integracion.Analitica.EventoResultadoPublicado;
+import ar.edu.universidad.gestionacademica.Integracion.Core.CambioResultadoCursada;
 import ar.edu.universidad.gestionacademica.Modelos.CursoDto;
 import ar.edu.universidad.gestionacademica.Repositorios.*;
 import jakarta.validation.Validation;
@@ -12,7 +13,6 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 
 import java.math.BigDecimal;
@@ -88,15 +88,22 @@ class CursoServicioResultadoCursadaTest {
         assertThat(respuesta.fechaResultado()).isEqualTo(LocalDate.now());
         assertThat(inscripcion.getFechaResultado()).isEqualTo(LocalDate.now());
 
-        ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
-        verify(eventos).publishEvent(captor.capture());
-        var publicado = (EventoResultadoPublicado) captor.getValue();
+        assertThat(publicados(EventoResultadoPublicado.class)).hasSize(1);
+        var publicado = publicados(EventoResultadoPublicado.class).get(0);
         assertThat(publicado.evento().eventType()).isEqualTo("resultado.publicado");
         assertThat(publicado.evento().payload().alumnoId()).isEqualTo("core-alumno-1");
         assertThat(publicado.evento().payload().estado()).isEqualTo(EstadoInscripcionCurso.DESAPROBADO);
         assertThat(publicado.evento().payload().notaFinal()).isNull();
         assertThat(publicado.evento().payload().aprobado()).isFalse();
         assertThat(publicado.evento().payload().fechaResultado()).isEqualTo(LocalDate.now());
+        // I-03: además, el evento de dominio que se convierte en academic.course-result.published.v1.
+        assertThat(publicados(CambioResultadoCursada.class)).singleElement().satisfies(cambio -> {
+            assertThat(cambio.cursoId()).isEqualTo(42L);
+            assertThat(cambio.alumnoId()).isEqualTo("core-alumno-1");
+            assertThat(cambio.inscripcionId()).isEqualTo(7L);
+            assertThat(cambio.estadoAnterior()).isEqualTo(EstadoInscripcionCurso.CURSANDO);
+            assertThat(cambio.estadoNuevo()).isEqualTo(EstadoInscripcionCurso.DESAPROBADO);
+        });
     }
 
     @Test
@@ -187,13 +194,118 @@ class CursoServicioResultadoCursadaTest {
     }
 
     @Test
-    void regularYLibreSiguenPasandoSinNotaYSinPublicarResultado() {
+    void regularYLibreSiguenPasandoSinNotaYSinPublicarElEventoLegado() {
         servicio.actualizarInscripcion(42L, "core-alumno-1", dto(EstadoInscripcionCurso.REGULAR, null, null));
         servicio.actualizarInscripcion(42L, "core-alumno-1", dto(EstadoInscripcionCurso.LIBRE, null, null));
 
         assertThat(inscripcion.getEstado()).isEqualTo(EstadoInscripcionCurso.LIBRE);
         assertThat(inscripcion.getFechaResultado()).isNull();
+        verify(eventos, never()).publishEvent(any(EventoResultadoPublicado.class));
+        // CURSANDO→REGULAR no es un resultado; REGULAR→LIBRE sí (I-03).
+        assertThat(publicados(CambioResultadoCursada.class)).singleElement().satisfies(cambio -> {
+            assertThat(cambio.estadoAnterior()).isEqualTo(EstadoInscripcionCurso.REGULAR);
+            assertThat(cambio.estadoNuevo()).isEqualTo(EstadoInscripcionCurso.LIBRE);
+        });
+    }
+
+    // ---- I-03: academic.course-result.published.v1 en cada cambio de resultado ----
+
+    @Test
+    void cursandoALibrePublicaElCambioDeResultado() {
+        servicio.actualizarInscripcion(42L, "core-alumno-1", dto(EstadoInscripcionCurso.LIBRE, null, null));
+
+        assertThat(publicados(CambioResultadoCursada.class)).singleElement()
+                .satisfies(cambio -> assertThat(cambio.estadoNuevo()).isEqualTo(EstadoInscripcionCurso.LIBRE));
+        verify(eventos, never()).publishEvent(any(EventoResultadoPublicado.class));
+    }
+
+    @Test
+    void darDeBajaPublicaElCambioDeResultado() {
+        servicio.actualizarInscripcion(42L, "core-alumno-1", dto(EstadoInscripcionCurso.BAJA, null, null));
+
+        assertThat(publicados(CambioResultadoCursada.class)).singleElement().satisfies(cambio -> {
+            assertThat(cambio.estadoAnterior()).isEqualTo(EstadoInscripcionCurso.CURSANDO);
+            assertThat(cambio.estadoNuevo()).isEqualTo(EstadoInscripcionCurso.BAJA);
+        });
+        verify(eventos, never()).publishEvent(any(EventoResultadoPublicado.class));
+    }
+
+    @Test
+    void cambiarLaNotaDeUnAprobadoPublicaAmbosEventos() {
+        inscripcion.setEstado(EstadoInscripcionCurso.APROBADO);
+        inscripcion.setNotaFinal(new BigDecimal("8"));
+        inscripcion.setFechaResultado(LocalDate.now().minusDays(1));
+
+        servicio.actualizarInscripcion(42L, "core-alumno-1",
+                dto(EstadoInscripcionCurso.APROBADO, "9", LocalDate.now().minusDays(1)));
+
+        assertThat(publicados(CambioResultadoCursada.class)).singleElement().satisfies(cambio -> {
+            assertThat(cambio.estadoAnterior()).isEqualTo(EstadoInscripcionCurso.APROBADO);
+            assertThat(cambio.estadoNuevo()).isEqualTo(EstadoInscripcionCurso.APROBADO);
+        });
+        assertThat(publicados(EventoResultadoPublicado.class)).hasSize(1);
+    }
+
+    @Test
+    void unaRectificacionDeAprobadoARegularPublicaElCambioPeroNoElEventoLegado() {
+        inscripcion.setEstado(EstadoInscripcionCurso.APROBADO);
+        inscripcion.setNotaFinal(new BigDecimal("8"));
+        inscripcion.setFechaResultado(LocalDate.now().minusDays(1));
+
+        servicio.actualizarInscripcion(42L, "core-alumno-1", dto(EstadoInscripcionCurso.REGULAR, null, null));
+
+        assertThat(inscripcion.getNotaFinal()).isNull();
+        assertThat(inscripcion.getFechaResultado()).isNull();
+        assertThat(publicados(CambioResultadoCursada.class)).singleElement().satisfies(cambio -> {
+            assertThat(cambio.estadoAnterior()).isEqualTo(EstadoInscripcionCurso.APROBADO);
+            assertThat(cambio.estadoNuevo()).isEqualTo(EstadoInscripcionCurso.REGULAR);
+        });
+        verify(eventos, never()).publishEvent(any(EventoResultadoPublicado.class));
+    }
+
+    @Test
+    void inscriptoACursandoNoPublicaNada() {
+        inscripcion.setEstado(EstadoInscripcionCurso.INSCRIPTO);
+
+        servicio.actualizarInscripcion(42L, "core-alumno-1", dto(EstadoInscripcionCurso.CURSANDO, null, null));
+
         verifyNoInteractions(eventos);
+    }
+
+    @Test
+    void repetirElMismoCambioNoRepublicaElCambioDeResultado() {
+        servicio.actualizarInscripcion(42L, "core-alumno-1", dto(EstadoInscripcionCurso.LIBRE, null, null));
+        servicio.actualizarInscripcion(42L, "core-alumno-1", dto(EstadoInscripcionCurso.LIBRE, null, null));
+        servicio.actualizarInscripcion(42L, "core-alumno-1", dto(EstadoInscripcionCurso.BAJA, null, null));
+        servicio.actualizarInscripcion(42L, "core-alumno-1", dto(EstadoInscripcionCurso.BAJA, null, null));
+
+        assertThat(publicados(CambioResultadoCursada.class)).extracting(CambioResultadoCursada::estadoNuevo)
+                .containsExactly(EstadoInscripcionCurso.LIBRE, EstadoInscripcionCurso.BAJA);
+    }
+
+    @Test
+    void cargarNotaPublicaElCambioDeResultadoUnaSolaVez() {
+        var nota = new CursoDto.CargarNotaFinalDto(new BigDecimal("7"), EstadoInscripcionCurso.APROBADO,
+                LocalDate.now().minusDays(1));
+
+        servicio.cargarNota(42L, "core-alumno-1", nota);
+        servicio.cargarNota(42L, "core-alumno-1", nota);
+
+        assertThat(publicados(CambioResultadoCursada.class)).singleElement().satisfies(cambio -> {
+            assertThat(cambio.estadoAnterior()).isEqualTo(EstadoInscripcionCurso.CURSANDO);
+            assertThat(cambio.estadoNuevo()).isEqualTo(EstadoInscripcionCurso.APROBADO);
+        });
+        assertThat(publicados(EventoResultadoPublicado.class)).hasSize(1);
+    }
+
+    /** Los ApplicationEvent publicados del tipo pedido, en orden. */
+    private <T> List<T> publicados(Class<T> tipo) {
+        return mockingDetails(eventos).getInvocations().stream()
+                .filter(invocacion -> invocacion.getMethod().getName().equals("publishEvent"))
+                .map(invocacion -> (Object) invocacion.getArgument(0))
+                .filter(tipo::isInstance)
+                .map(tipo::cast)
+                .toList();
     }
 
     @Test

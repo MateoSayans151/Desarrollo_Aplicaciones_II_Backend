@@ -82,12 +82,22 @@ contenido no se duplica; con contenido distinto responde 409. Obligatorios en `d
 
 - `academic.exam-scheduled.v1`: `examId`, `subjectId`, `startAt`, `endAt`, `siteId`, `locationId`.
 - `academic.term-defined.v1`: `termId`, `startDate`, `endDate`.
-- `academic.course-result.published.v1` (I-03, **pendiente de catálogo**): `courseId`, `subjectId`,
-  `termId`, `studentId`, `enrollmentId`, `status` (`APROBADO`|`DESAPROBADO`), `finalGrade`
-  (número o `null`), `passed` (boolean) y `resultDate` (AAAA-MM-DD). Todos los ids como texto;
-  `siteId` es el UUID de Backoffice (`null` si la sede no está sincronizada). Informativos:
-  `courseCode`, `subjectCode`, `subjectName`, `academicSiteId` (el `sedeId` local de
-  `/internal/v1/resultados-cursada`) y `siteName`. `subject` = `course/{cursoId}/student/{alumnoId}`.
+- `academic.course-result.published.v1` (I-03, **pendiente de catálogo**). Uno por inscripción.
+  - Requeridos: `courseId`, `subjectId`, `termId`, `periodId` (= `termId`), `studentId`,
+    `enrollmentId`, `status`, `finalGrade`, `passed`, `resultDate` (AAAA-MM-DD) y `teachers`
+    (`[{ teacherId, role }]`, `role` = `TITULAR`|`ADJUNTO`|`AUXILIAR`, lista vacía si no hay).
+  - `status` es el estado actual de la inscripción. `APROBADO`, `DESAPROBADO` y `LIBRE` son
+    resultados; `BAJA` es abandono. Cualquier otro valor (`REGULAR`, `INSCRIPTO`, `CURSANDO`) significa
+    que el resultado anterior dejó de valer (rectificación o reinscripción) y hay que sacarlo del cálculo.
+  - `finalGrade` lleva número sólo en `APROBADO`/`DESAPROBADO`; en los demás estados es `null`.
+    `resultDate` es la fecha registrada o, si no hay, la del cambio.
+  - Opcionales: `careerId` y `planId` (de la asignatura), `siteId` (UUID de Backoffice o `null`),
+    `courseCode`, `subjectCode`, `subjectName`, `academicSiteId` (sede local) y `siteName`.
+  - Todos los ids viajan como texto. `subject` = `course/{cursoId}/student/{alumnoId}`.
+  - Se publica cuando cambia el estado, la nota o la fecha de una inscripción, y el estado anterior
+    o el nuevo es `APROBADO`, `DESAPROBADO`, `LIBRE` o `BAJA`. Repetir el mismo cambio no publica.
+    Puntos de disparo: `PUT …/inscripciones/{alumnoId}`, `PUT …/notas/{alumnoId}` y la reinscripción
+    después de una `BAJA`.
 
 Se pueden sumar campos: CORE los distribuye sin cambios. Ante un 400, 404, 409 o 422 el evento
 queda `RECHAZADO` sin reintentos; ante 401, 403, 408, 429, 5xx o error de red se reintenta (hasta
@@ -119,8 +129,8 @@ Ya tiene `events:publish`, `webhooks:manage` y `backoffice:read`.
 
 | Evento | Dirección | Cola o detalle |
 | --- | --- | --- |
-| `teacher.attendance.recorded.v1` | Consumimos | `academic.teacher-events.v1` (ya existe; usa `teacher.#`, filtrar por routing key). |
-| `teacher.exam-result.published.v1` | Consumimos | `academic.teacher-events.v1`. |
+| `teacher.attendance.recorded.v1` | Recibimos y archivamos, no aplicamos (I-02) | `academic.teacher-events.v1` (ya existe; usa `teacher.#`, filtrar por routing key). |
+| `teacher.exam-result.published.v1` | Recibimos y archivamos, no aplicamos (I-02) | `academic.teacher-events.v1`. |
 | `backoffice.location.upserted.v1` | Consumimos | `academic.locations.v1` (creada por CORE). Implementado; ver `INTEGRACION_BACKOFFICE.md`. |
 | `academic.exam-scheduled.v1` | Publicamos | En el catálogo; `source` = `academic`. |
 | `academic.term-defined.v1` | Publicamos | En el catálogo; `source` = `academic`. |
@@ -143,9 +153,9 @@ desde el código. No hace falta la cola `academic.regularity.v1` que habíamos p
 | Propagación de `X-Correlation-Id` | **Implementada:** se toma o genera, vuelve en toda respuesta, aparece en los logs y viaja en las llamadas a Backoffice. |
 | Rutas `/internal/v1/**` | **Implementadas (sólo GET):** `carreras`, `carreras/con-ultimo-plan-activo`, `carreras/{id}/planes`, `planes/{id}/asignaturas`, `periodos`, `sedes`, `cursos?periodoId=`, `cursos/{id}` y `resultados-cursada?periodoId=&cursoId=`. Sólo `service=backoffice` y `service=analytics` (`CORE_INTERNAL_ALLOWED_SERVICES`; I-16). |
 | Servicio de Docencia (G2) | **Implementado (I-14, I-22):** el token de servicio de G2 (claim `service` en `CORE_DOCENCIA_SERVICES`, por defecto `teacher`) entra sólo por el gateway. Lee catálogos, `cursos/{id}` (docentes, alumnos, notas) y `docentes/{docenteId}/cursos`, y carga el resultado final con los dos `PUT` (por inscripción, sólo `REGULAR`, `LIBRE`, `APROBADO` o `DESAPROBADO`; otro estado responde 400). No puede hacer nada administrativo, ni editar la regularidad, ni usar `/internal/v1`. |
-| `academic.course-result.published.v1` | **Implementado** detrás de `CORE_EVENTS_PUBLISH_ENABLED` y `CORE_COURSE_RESULT_EVENTS_ENABLED` (I-03): cuando un `PUT …/notas/{alumnoId}` o `PUT …/inscripciones/{alumnoId}` cambia un resultado final, se guarda en el outbox en la misma transacción (listener `BEFORE_COMMIT`). Repetir el mismo `PUT` no lo republica. Falta que CORE lo agregue al catálogo. Backfill: `GET /internal/v1/resultados-cursada`. |
+| `academic.course-result.published.v1` | **Implementado** detrás de `CORE_EVENTS_PUBLISH_ENABLED` y `CORE_COURSE_RESULT_EVENTS_ENABLED` (I-03): cuando cambia un resultado (incluye `LIBRE`, `BAJA`, rectificaciones y reinscripciones), se guarda en el outbox en la misma transacción (evento de dominio `CambioResultadoCursada`, listener `BEFORE_COMMIT`). Repetir el mismo `PUT` no lo republica. Falta que CORE lo agregue al catálogo. Backfill: `GET /internal/v1/resultados-cursada?periodId=&courseId=&cursor=&limit=` → `{ items, nextCursor }`, con cada item en el mismo formato que el `data` del evento. |
 | Errores de ruta | 404 de ruta inexistente → `ROUTE_NOT_FOUND`; id inexistente → `RESOURCE_NOT_FOUND`; 405 → `METHOD_NOT_ALLOWED`; 415 → `UNSUPPORTED_MEDIA_TYPE` (G5-9). |
-| Eventos `teacher.*` | **Consumo implementado** detrás de `TEACHER_EVENTS_ENABLED`: filtra `teacher.attendance.recorded.v1` y `teacher.exam-result.published.v1`, deduplica y guarda el mensaje completo en `eventos_recibidos.payload`. **Falta aplicarlos**: Docencia todavía no definió el contrato de `data`. |
+| Eventos `teacher.*` | **Consumo implementado** detrás de `TEACHER_EVENTS_ENABLED`: filtra `teacher.attendance.recorded.v1` y `teacher.exam-result.published.v1`, deduplica y guarda el mensaje completo en `eventos_recibidos.payload`, sólo como registro. **No se aplican, por decisión (I-02, 02/12):** M9 no guarda asistencias ni notas de exámenes. Sólo guarda el resultado de la cursada (estado, `notaFinal` y `fechaResultado`), que Docencia informa por `PUT` (I-14 e I-22). M9 define las condiciones para regularizar (`GET /regularidad/cursos/{id}`); Docencia las evalúa con sus asistencias y notas e informa `REGULAR`, `LIBRE`, `APROBADO` o `DESAPROBADO`. |
 | `academic.term-defined.v1` | **Implementado** detrás de `CORE_EVENTS_PUBLISH_ENABLED`: al crear un período se guarda en el outbox `eventos_publicados` y se envía a CORE cada 15 s, con reintentos. `termId` es el id del período. |
 | `academic.exam-scheduled.v1` | **Implementado** detrás de `CORE_EVENTS_PUBLISH_ENABLED`: al crear una asignación de aula con `tipo: "EXAMEN"`. `examId` = id de la asignación, `subjectId` = id de la asignatura, `startAt`/`endAt` en ISO-8601 con hora de Argentina, `siteId`/`locationId` = UUID de Backoffice. Suma `subjectCode`, `subjectName`, `locationName`, `studentCount` y, si la fecha cae en un turno, `examTermId` y `examTermName`. Con la publicación activa, un examen en un aula sin ids de Backoffice se rechaza (400). |
 | Analítica (legado) | El publicador Rabbit propio no cumple el contrato y no puede usarse con el RabbitMQ de CORE. Reemplazado por `academic.course-result.published.v1`. |
@@ -164,7 +174,7 @@ desde el código. No hace falta la cola `academic.regularity.v1` que habíamos p
 | `GET alumnos/{alumnoId}/inscripciones` | Administración o el propio alumno (`sub`). |
 | `POST cursos/{id}/inscripciones` | Administración, o un `STUDENT` con `alumnoId` igual a su `sub`. |
 | Todo lo demás bajo `/api/v1/**` | Administración: `ACADEMIC_ADMIN`, `academic:manage` o el `ADMINISTRATIVO` local. |
-| `GET /internal/v1/**` | Sólo tokens de servicio con claim `service` en `CORE_INTERNAL_ALLOWED_SERVICES` (por defecto `backoffice` y `analytics`). Personas y sesión local: 403. |
+| `GET /internal/v1/**` | Sólo tokens de servicio con claim `service` en `CORE_INTERNAL_ALLOWED_SERVICES` (por defecto `backoffice` y `analytics`; si la lista está vacía, ninguno). Personas y sesión local: 403. |
 
 Un docente "dicta" un curso cuando su `sub` figura como `docenteId` en `curso_docentes`.
 Los tokens de servicio que llaman a `/api/v1/**` tienen que pasar por el gateway
@@ -192,7 +202,8 @@ que es el claim real del token de G2: no hace falta cargarla salvo que cambie.
 
 El resto (URLs de CORE, `CORE_SERVICE_CLIENT_ID`, `CORE_INTERNAL_ALLOWED_SERVICES`) ya tiene el
 valor correcto por defecto. `CORE_INTERNAL_ALLOWED_SERVICES` vale `backoffice,analytics`: si está
-fijada en Railway, borrarla o ponerla en ese valor (vacía deja entrar a cualquier token de servicio). Antes del primer despliegue, correr
+fijada en Railway, borrarla o ponerla en ese valor. Vacía no deja entrar a ningún servicio y lo avisa
+con un WARN al arrancar (W-15). Antes del primer despliegue, correr
 `docker/migrations/09-eventos-core.sql` y `10-asignacion-tipo.sql` si la base no usa
 `DDL_AUTO=update`.
 

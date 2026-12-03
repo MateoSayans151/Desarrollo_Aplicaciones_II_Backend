@@ -3,6 +3,8 @@ package ar.edu.universidad.gestionacademica.Seguridad;
 import ar.edu.universidad.gestionacademica.Entidades.EstadoInscripcionCurso;
 import ar.edu.universidad.gestionacademica.Excepciones.ReglaNegocioException;
 import ar.edu.universidad.gestionacademica.Repositorios.CursoDocenteRepositorio;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authorization.AuthorizationDecision;
@@ -31,7 +33,8 @@ import java.util.stream.Collectors;
  *       Nada administrativo, ni la regularidad, ni /internal/v1/**.</li>
  *   <li>/internal/v1/** sólo admite tokens de servicio (claim {@code service}) de la lista
  *       {@code core.internal.allowed-services}: por defecto {@code backoffice} y {@code analytics}.
- *       Si la lista se configura vacía, entra cualquier token de servicio.</li>
+ *       Si la lista se configura vacía (o sólo con blancos y comas), no entra ningún servicio
+ *       (fail-closed, W-15 / S-1): al arrancar se avisa con un warning.</li>
  * </ul>
  */
 @Component
@@ -46,6 +49,8 @@ public class AccesoAcademico {
     static final Set<EstadoInscripcionCurso> RESULTADOS_DE_SERVICIO = Set.of(EstadoInscripcionCurso.REGULAR,
             EstadoInscripcionCurso.LIBRE, EstadoInscripcionCurso.APROBADO, EstadoInscripcionCurso.DESAPROBADO);
 
+    private static final Logger log = LoggerFactory.getLogger(AccesoAcademico.class);
+
     private final CursoDocenteRepositorio docentes;
     private final Set<String> serviciosPermitidos;
     private final Set<String> serviciosDocencia;
@@ -56,6 +61,10 @@ public class AccesoAcademico {
         this.docentes = docentes;
         this.serviciosPermitidos = lista(serviciosPermitidos);
         this.serviciosDocencia = lista(serviciosDocencia);
+        if (this.serviciosPermitidos.isEmpty()) {
+            log.warn("core.internal.allowed-services (CORE_INTERNAL_ALLOWED_SERVICES) está vacía: "
+                    + "/internal/v1/** queda cerrado para todos los servicios");
+        }
     }
 
     public AuthorizationManager<RequestAuthorizationContext> administrativo() {
@@ -104,11 +113,9 @@ public class AccesoAcademico {
                 || esServicioDeDocencia(auth));
     }
 
+    /** /internal/v1/**: sólo tokens de servicio de la lista. Lista vacía = ningún servicio (fail-closed, W-15). */
     public AuthorizationManager<RequestAuthorizationContext> servicioInterno() {
-        return regla((auth, ctx) -> {
-            String servicio = servicio(auth);
-            return servicio != null && (serviciosPermitidos.isEmpty() || serviciosPermitidos.contains(servicio));
-        });
+        return regla((auth, ctx) -> esServicioInterno(auth));
     }
 
     /** Para el body de una inscripción: un alumno sólo puede inscribirse a sí mismo. */
@@ -164,10 +171,16 @@ public class AccesoAcademico {
         return auth instanceof JwtAuthenticationToken jwt ? jwt.getToken().getSubject() : null;
     }
 
-    /** Lista vacía = ningún servicio (a diferencia de /internal/v1, acá no hay comodín). */
+    /** Lista vacía = ningún servicio: no hay comodín. */
     private boolean esServicioDeDocencia(Authentication auth) {
         String servicio = servicio(auth);
         return servicio != null && serviciosDocencia.contains(servicio);
+    }
+
+    /** Lista vacía = ningún servicio: igual que Docencia, no hay comodín (W-15 / S-1). */
+    private boolean esServicioInterno(Authentication auth) {
+        String servicio = servicio(auth);
+        return servicio != null && serviciosPermitidos.contains(servicio);
     }
 
     private static Set<String> lista(String valores) {

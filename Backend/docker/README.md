@@ -72,6 +72,17 @@ el check `ck_cursos_dia_semana`; si no, emite un WARNING y no cambia nada. La mi
 corrige datos: hay que decidir el día real de cada curso, actualizarlo a mano y volver a
 correrla. Es idempotente. Los volúmenes nuevos ya traen el check desde `init/01-schema-and-data.sql`.
 
+Después aplicar `docker/migrations/12-ids-semilla-uuid.sql` (I-36). Los ids de alumno y docente
+tienen que ser el UUID de CORE/Backoffice; los datos de prueba viejos usaban `alumno-1001` o
+`docente-2001`. La migración funciona así:
+- Primero lista los ids que no son UUID y muestra qué va a hacer con cada uno.
+- Sólo corrige el patrón de prueba: `alumno-N` pasa a `00000000-0000-4000-9000-` + N con 12
+  dígitos, y `docente-N` a `00000000-0000-4000-a000-…`.
+- Saltea los conflictos con la restricción única y deja los demás formatos para revisar a mano.
+- No toca los eventos históricos y es idempotente. Al final, la verificación tiene que dar todo 0.
+
+Los volúmenes nuevos ya traen esos UUID desde `init/02-datos-prueba.sql`.
+
 `init/02-datos-prueba.sql` también puede ejecutarse a mano en Supabase, sobre tablas académicas
 vacías y después de la migración 07. No modifica `usuarios` y usa fechas fijas de 2025 a 2027.
 

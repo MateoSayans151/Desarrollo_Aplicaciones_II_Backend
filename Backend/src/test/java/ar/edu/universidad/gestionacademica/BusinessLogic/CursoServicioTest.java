@@ -2,6 +2,7 @@ package ar.edu.universidad.gestionacademica.BusinessLogic;
 
 import ar.edu.universidad.gestionacademica.Entidades.*;
 import ar.edu.universidad.gestionacademica.Integracion.Analitica.EventoResultadoPublicado;
+import ar.edu.universidad.gestionacademica.Integracion.Core.CambioResultadoCursada;
 import ar.edu.universidad.gestionacademica.Modelos.CursoDto;
 import ar.edu.universidad.gestionacademica.Repositorios.*;
 import org.junit.jupiter.api.Test;
@@ -175,6 +176,36 @@ class CursoServicioTest {
         assertThat(respuesta.estado()).isEqualTo(EstadoInscripcionCurso.INSCRIPTO);
         assertThat(respuesta.fechaInscripcion()).isEqualTo(LocalDate.now());
         verify(inscripciones, never()).save(any());
+        // I-03: BAJA→INSCRIPTO viaja como academic.course-result.published.v1 (status INSCRIPTO).
+        var captor = org.mockito.ArgumentCaptor.forClass(Object.class);
+        verify(eventos).publishEvent(captor.capture());
+        assertThat(captor.getValue()).isInstanceOfSatisfying(CambioResultadoCursada.class, cambio -> {
+            assertThat(cambio.cursoId()).isEqualTo(42L);
+            assertThat(cambio.alumnoId()).isEqualTo("alumno-1");
+            assertThat(cambio.estadoAnterior()).isEqualTo(EstadoInscripcionCurso.BAJA);
+            assertThat(cambio.estadoNuevo()).isEqualTo(EstadoInscripcionCurso.INSCRIPTO);
+        });
+        verify(eventos, never()).publishEvent(any(EventoResultadoPublicado.class));
+    }
+
+    @Test
+    void unaInscripcionNuevaNoPublicaResultado() {
+        var curso = cursoEnEstado(EstadoCurso.PLANIFICADO, LocalDate.now().plusDays(30));
+        curso.setCupoMaximo(10);
+        curso.getPeriodo().setInscripcionDesde(LocalDate.now().minusDays(1));
+        curso.getPeriodo().setInscripcionHasta(LocalDate.now().plusDays(1));
+        when(cursos.findById(42L)).thenReturn(Optional.of(curso));
+        when(inscripciones.findByCursoIdAndAlumnoId(42L, "alumno-1")).thenReturn(Optional.empty());
+        when(inscripciones.save(any(InscripcionCurso.class))).thenAnswer(invocation -> {
+            InscripcionCurso nueva = invocation.getArgument(0);
+            nueva.setId(9L);
+            return nueva;
+        });
+
+        var respuesta = servicio.inscribirAlumno(42L, new CursoDto.CrearInscripcionCursoDto("alumno-1"));
+
+        assertThat(respuesta.estado()).isEqualTo(EstadoInscripcionCurso.INSCRIPTO);
+        verifyNoInteractions(eventos);
     }
 
     @Test
@@ -298,9 +329,13 @@ class CursoServicioTest {
         servicio.actualizarInscripcion(42L, "alumno-456", new CursoDto.ActualizarInscripcionCursoDto(
                 EstadoInscripcionCurso.APROBADO, new BigDecimal("8.0"), LocalDate.of(2026, 9, 30)));
 
+        // Se publican dos eventos: el legado de Analítica (igual que antes) y el de I-03.
         var captor = org.mockito.ArgumentCaptor.forClass(Object.class);
-        verify(eventos).publishEvent(captor.capture());
-        EventoResultadoPublicado publicado = (EventoResultadoPublicado) captor.getValue();
+        verify(eventos, times(2)).publishEvent(captor.capture());
+        assertThat(captor.getAllValues()).filteredOn(CambioResultadoCursada.class::isInstance).hasSize(1);
+        var legados = captor.getAllValues().stream().filter(EventoResultadoPublicado.class::isInstance).toList();
+        assertThat(legados).hasSize(1);
+        EventoResultadoPublicado publicado = (EventoResultadoPublicado) legados.get(0);
         assertThat(publicado.evento().eventId()).isEqualTo("acad-res-alumno-456-curso-42");
         assertThat(publicado.evento().sourceModule()).isEqualTo("academica");
         assertThat(publicado.evento().eventType()).isEqualTo("resultado.publicado");
@@ -348,6 +383,7 @@ class CursoServicioTest {
         assertThat(nota.notaFinal()).isEqualByComparingTo("8.50");
         assertThat(inscripcion.getEstado()).isEqualTo(EstadoInscripcionCurso.APROBADO);
         verify(eventos, times(1)).publishEvent(any(EventoResultadoPublicado.class));
+        verify(eventos, times(1)).publishEvent(any(CambioResultadoCursada.class));
     }
 
     @Test

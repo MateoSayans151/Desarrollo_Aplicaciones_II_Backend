@@ -9,9 +9,9 @@ import ar.edu.universidad.gestionacademica.Controllers.CursoController;
 import ar.edu.universidad.gestionacademica.Controllers.EstructuraAcademicaController;
 import ar.edu.universidad.gestionacademica.Controllers.InscripcionAlumnoController;
 import ar.edu.universidad.gestionacademica.Controllers.InternoController;
-import ar.edu.universidad.gestionacademica.Entidades.EstadoInscripcionCurso;
 import ar.edu.universidad.gestionacademica.Excepciones.RecursoNoEncontradoException;
-import ar.edu.universidad.gestionacademica.Modelos.InternoDto.ResultadoCursadaDto;
+import ar.edu.universidad.gestionacademica.Excepciones.ReglaNegocioException;
+import ar.edu.universidad.gestionacademica.Modelos.InternoDto.PaginaResultadosCursadaDto;
 import ar.edu.universidad.gestionacademica.Repositorios.CursoDocenteRepositorio;
 import ar.edu.universidad.gestionacademica.Seguridad.AccesoAcademico;
 import ar.edu.universidad.gestionacademica.Seguridad.ConvertidorJwtCore;
@@ -27,11 +27,12 @@ import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequ
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -89,6 +90,37 @@ class SeguridadCoreTest {
                         .content("{\"codigo\":\"ARQ-001\",\"nombre\":\"x\",\"facultad\":\"x\",\"titulo\":\"x\"}"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    /**
+     * I-14: docenteId no filtra /planificacion/cursos. Antes se ignoraba y devolvía todos los cursos;
+     * ahora responde 400 VALIDATION_ERROR señalando la ruta de los cursos del docente, para cualquiera
+     * que pueda leer el listado. Sin docenteId (o sólo con periodoId) sigue igual.
+     */
+    @Test
+    void elListadoDeCursosRechazaDocenteIdYSenalaLaRutaDelDocente() throws Exception {
+        List<JwtRequestPostProcessor> lectores = List.of(
+                usuario("admin-1", Map.of("roles", List.of("ACADEMIC_ADMIN"))), docente(), servicio("teacher"));
+        for (JwtRequestPostProcessor lector : lectores) {
+            for (String ruta : List.of("/api/v1/planificacion/cursos?docenteId=" + DOCENTE,
+                    "/api/v1/planificacion/cursos?docenteId=", "/api/v1/planificacion/cursos?periodoId=8&docenteId=x")) {
+                mvc.perform(get(ruta).with(lector).header(CorrelationId.HEADER, "corr-i14"))
+                        .andExpect(status().isBadRequest())
+                        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                        .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                        .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString(
+                                "GET /api/v1/planificacion/docentes/{docenteId}/cursos")))
+                        .andExpect(jsonPath("$.correlationId").value("corr-i14"));
+            }
+        }
+        verify(cursos, never()).listar(any());
+
+        for (JwtRequestPostProcessor lector : lectores) {
+            mvc.perform(get("/api/v1/planificacion/cursos").with(lector)).andExpect(status().isOk());
+            mvc.perform(get("/api/v1/planificacion/cursos?periodoId=8").with(lector)).andExpect(status().isOk());
+        }
+        verify(cursos, times(3)).listar(null);
+        verify(cursos, times(3)).listar(8L);
     }
 
     @Test
@@ -151,10 +183,17 @@ class SeguridadCoreTest {
 
     @Test
     void analiticaLeeLasRutasInternasDelTableroAcademico() throws Exception {
-        when(consultas.resultadosCursada(8L, 5L)).thenReturn(List.of(new ResultadoCursadaDto(
-                31L, 5L, "DDA-001", 15L, "DDA-001", "Desarrollo de Aplicaciones II", 8L, 2L, ALUMNO,
-                EstadoInscripcionCurso.APROBADO, new BigDecimal("8.50"), LocalDate.of(2026, 3, 2),
-                LocalDate.of(2026, 7, 10))));
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("courseId", "5");
+        item.put("periodId", "8");
+        item.put("studentId", ALUMNO);
+        item.put("enrollmentId", "31");
+        item.put("status", "APROBADO");
+        item.put("finalGrade", new BigDecimal("8.50"));
+        item.put("resultDate", "2026-07-10");
+        item.put("teachers", List.of(Map.of("teacherId", DOCENTE, "role", "TITULAR")));
+        when(consultas.resultadosCursada(8L, 5L, null, null))
+                .thenReturn(new PaginaResultadosCursadaDto(List.of(item), "c2lndWllbnRl"));
 
         for (String ruta : RUTAS_ANALITICA) {
             mvc.perform(get(ruta).with(servicio("analytics"))).andExpect(status().isOk());
@@ -162,18 +201,52 @@ class SeguridadCoreTest {
         }
         mvc.perform(get("/internal/v1/resultados-cursada?periodoId=8&cursoId=5").with(servicio("analytics")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].inscripcionId").value(31))
-                .andExpect(jsonPath("$[0].cursoId").value(5))
-                .andExpect(jsonPath("$[0].asignaturaCodigo").value("DDA-001"))
-                .andExpect(jsonPath("$[0].periodoId").value(8))
-                .andExpect(jsonPath("$[0].alumnoId").value(ALUMNO))
-                .andExpect(jsonPath("$[0].estado").value("APROBADO"))
-                .andExpect(jsonPath("$[0].notaFinal").value(8.5))
-                .andExpect(jsonPath("$[0].fechaResultado").value("2026-07-10"));
+                .andExpect(jsonPath("$.items[0].enrollmentId").value("31"))
+                .andExpect(jsonPath("$.items[0].courseId").value("5"))
+                .andExpect(jsonPath("$.items[0].periodId").value("8"))
+                .andExpect(jsonPath("$.items[0].studentId").value(ALUMNO))
+                .andExpect(jsonPath("$.items[0].status").value("APROBADO"))
+                .andExpect(jsonPath("$.items[0].finalGrade").value(8.5))
+                .andExpect(jsonPath("$.items[0].resultDate").value("2026-07-10"))
+                .andExpect(jsonPath("$.items[0].teachers[0].teacherId").value(DOCENTE))
+                .andExpect(jsonPath("$.items[0].teachers[0].role").value("TITULAR"))
+                .andExpect(jsonPath("$.nextCursor").value("c2lndWllbnRl"));
         mvc.perform(get("/internal/v1/resultados-cursada").with(servicio("analytics"))).andExpect(status().isOk());
         verify(cursos, times(2)).listar(8L);
         verify(cursos, times(2)).detalle(5L);
-        verify(consultas).resultadosCursada(null, null);
+        verify(consultas).resultadosCursada(null, null, null, null);
+    }
+
+    /** I-03: periodId/courseId (y sus alias periodoId/cursoId), cursor y limit llegan al servicio. */
+    @Test
+    void elBackfillDeResultadosAceptaLosNombresAcordadosYSusAlias() throws Exception {
+        mvc.perform(get("/internal/v1/resultados-cursada?periodId=8&courseId=5&cursor=abc&limit=50")
+                        .with(servicio("analytics")))
+                .andExpect(status().isOk());
+        mvc.perform(get("/internal/v1/resultados-cursada?periodoId=9&cursoId=6").with(servicio("analytics")))
+                .andExpect(status().isOk());
+        mvc.perform(get("/internal/v1/resultados-cursada?periodId=7&periodoId=7").with(servicio("analytics")))
+                .andExpect(status().isOk());
+
+        verify(consultas).resultadosCursada(8L, 5L, "abc", 50);
+        verify(consultas).resultadosCursada(9L, 6L, null, null);
+        verify(consultas).resultadosCursada(7L, null, null, null);
+    }
+
+    @Test
+    void elBackfillRechazaParametrosInvalidosConBadRequest() throws Exception {
+        when(consultas.resultadosCursada(any(), any(), any(), eq(0)))
+                .thenThrow(new ReglaNegocioException("El parámetro limit debe estar entre 1 y 500"));
+
+        mvc.perform(get("/internal/v1/resultados-cursada?limit=0").with(servicio("analytics")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BUSINESS_RULE_VIOLATION"));
+        mvc.perform(get("/internal/v1/resultados-cursada?limit=muchos").with(servicio("analytics")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/internal/v1/resultados-cursada?periodId=8&periodoId=9").with(servicio("analytics")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BUSINESS_RULE_VIOLATION"));
+        verify(consultas, never()).resultadosCursada(eq(8L), any(), any(), any());
     }
 
     @Test
@@ -189,7 +262,7 @@ class SeguridadCoreTest {
                     .andExpect(status().isForbidden());
             mvc.perform(get(ruta)).andExpect(status().isUnauthorized());
         }
-        verify(consultas, never()).resultadosCursada(any(), any());
+        verify(consultas, never()).resultadosCursada(any(), any(), any(), any());
     }
 
     @Test

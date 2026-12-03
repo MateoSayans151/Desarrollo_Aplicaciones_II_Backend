@@ -6,7 +6,7 @@ import ar.edu.universidad.gestionacademica.BusinessLogic.EstructuraAcademicaServ
 import ar.edu.universidad.gestionacademica.BusinessLogic.PlanificacionServicio;
 import ar.edu.universidad.gestionacademica.Modelos.CursoDto.CursoDetalleAcademicoRespuestaDto;
 import ar.edu.universidad.gestionacademica.Modelos.CursoDto.CursoRespuestaDto;
-import ar.edu.universidad.gestionacademica.Modelos.InternoDto.ResultadoCursadaDto;
+import ar.edu.universidad.gestionacademica.Modelos.InternoDto.PaginaResultadosCursadaDto;
 import ar.edu.universidad.gestionacademica.Modelos.PlanificacionDto.PeriodoRespuestaDto;
 import ar.edu.universidad.gestionacademica.Modelos.PlanificacionDto.SedeRespuestaDto;
 import lombok.RequiredArgsConstructor;
@@ -69,10 +69,22 @@ public class InternoController {
         return cursos.detalle(cursoId);
     }
 
-    /** Una fila por inscripción (incluye BAJA), filtrable por período y/o curso. */
+    /**
+     * Backfill de academic.course-result.published.v1 (I-03): {@code {"items": [...], "nextCursor": ...}},
+     * un item por inscripción (cualquier estado) con el mismo formato que el {@code data} del evento,
+     * por id de inscripción ascendente. periodId (alias periodoId) y courseId (alias cursoId) filtran;
+     * cursor es el nextCursor de la página anterior; limit 1..500 (100 por defecto).
+     */
     @GetMapping("/resultados-cursada")
-    public List<ResultadoCursadaDto> resultadosCursada(@RequestParam(required = false) Long periodoId,
-                                                       @RequestParam(required = false) Long cursoId) {
-        return consultas.resultadosCursada(periodoId, cursoId);
+    public PaginaResultadosCursadaDto resultadosCursada(@RequestParam(required = false) Long periodId,
+                                                        @RequestParam(required = false) Long periodoId,
+                                                        @RequestParam(required = false) Long courseId,
+                                                        @RequestParam(required = false) Long cursoId,
+                                                        @RequestParam(required = false) String cursor,
+                                                        @RequestParam(required = false) Integer limit) {
+        return consultas.resultadosCursada(
+                ConsultasInternasServicio.parametroConAlias("periodId", periodId, "periodoId", periodoId),
+                ConsultasInternasServicio.parametroConAlias("courseId", courseId, "cursoId", cursoId),
+                cursor, limit);
     }
 }

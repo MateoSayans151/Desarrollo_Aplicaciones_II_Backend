@@ -213,55 +213,61 @@ SELECT c.id, c.codigo,
        CASE WHEN c.codigo IN ('CUR-272', 'CUR-282') THEN 7.00 ELSE 6.00 END
 FROM cursos c;
 
+-- Ids de alumno y docente (I-36): en todo el sistema son el userId de CORE/Backoffice, un UUID.
+-- Los de prueba son UUID fijos y legibles; los últimos 12 dígitos son el número de la persona:
+--   alumno N  -> 00000000-0000-4000-9000-<N con 12 dígitos>   (ej. 1001 -> ...-9000-000000001001)
+--   docente N -> 00000000-0000-4000-a000-<N con 12 dígitos>   (ej. 2001 -> ...-a000-000000002001)
+-- Es el mismo mapeo que aplica migrations/12-ids-semilla-uuid.sql sobre los viejos
+-- 'alumno-NNNN' / 'docente-NNNN'. Estos usuarios no existen en Backoffice: son sólo de demo.
 INSERT INTO curso_docentes (curso_id, docente_id, rol)
 SELECT c.id, d.docente, d.rol
 FROM (VALUES
-    ('CUR-251', 'docente-2001', 'TITULAR'),
-    ('CUR-252', 'docente-2002', 'TITULAR'),
-    ('CUR-261', 'docente-2001', 'TITULAR'),
-    ('CUR-261', 'docente-2004', 'AUXILIAR'),
-    ('CUR-262', 'docente-2002', 'TITULAR'),
-    ('CUR-263', 'docente-2003', 'TITULAR'),
-    ('CUR-271', 'docente-2001', 'TITULAR'),
-    ('CUR-271', 'docente-2004', 'AUXILIAR'),
-    ('CUR-272', 'docente-2002', 'TITULAR'),
-    ('CUR-273', 'docente-2005', 'TITULAR'),
-    ('CUR-273', 'docente-2004', 'ADJUNTO'),
-    ('CUR-274', 'docente-2003', 'TITULAR'),
-    ('CUR-281', 'docente-2001', 'TITULAR'),
-    ('CUR-283', 'docente-2003', 'TITULAR')
+    ('CUR-251', '00000000-0000-4000-a000-000000002001', 'TITULAR'),
+    ('CUR-252', '00000000-0000-4000-a000-000000002002', 'TITULAR'),
+    ('CUR-261', '00000000-0000-4000-a000-000000002001', 'TITULAR'),
+    ('CUR-261', '00000000-0000-4000-a000-000000002004', 'AUXILIAR'),
+    ('CUR-262', '00000000-0000-4000-a000-000000002002', 'TITULAR'),
+    ('CUR-263', '00000000-0000-4000-a000-000000002003', 'TITULAR'),
+    ('CUR-271', '00000000-0000-4000-a000-000000002001', 'TITULAR'),
+    ('CUR-271', '00000000-0000-4000-a000-000000002004', 'AUXILIAR'),
+    ('CUR-272', '00000000-0000-4000-a000-000000002002', 'TITULAR'),
+    ('CUR-273', '00000000-0000-4000-a000-000000002005', 'TITULAR'),
+    ('CUR-273', '00000000-0000-4000-a000-000000002004', 'ADJUNTO'),
+    ('CUR-274', '00000000-0000-4000-a000-000000002003', 'TITULAR'),
+    ('CUR-281', '00000000-0000-4000-a000-000000002001', 'TITULAR'),
+    ('CUR-283', '00000000-0000-4000-a000-000000002003', 'TITULAR')
 ) AS d(curso, docente, rol)
 JOIN cursos c ON c.codigo = d.curso;
 
 INSERT INTO inscripciones_curso (curso_id, alumno_id, fecha_inscripcion, estado, nota_final, fecha_resultado)
 SELECT c.id, d.alumno, d.fecha::DATE, d.estado, d.nota::NUMERIC, d.resultado::DATE
 FROM (VALUES
-    ('CUR-251', 'alumno-1007', '2025-07-21', 'APROBADO', '7.50', '2025-12-10'),
-    ('CUR-252', 'alumno-1007', '2025-07-21', 'DESAPROBADO', '2.00', '2025-12-11'),
+    ('CUR-251', '00000000-0000-4000-9000-000000001007', '2025-07-21', 'APROBADO', '7.50', '2025-12-10'),
+    ('CUR-252', '00000000-0000-4000-9000-000000001007', '2025-07-21', 'DESAPROBADO', '2.00', '2025-12-11'),
 
-    ('CUR-261', 'alumno-1001', '2026-02-20', 'APROBADO', '8.50', '2026-07-07'),
-    ('CUR-261', 'alumno-1002', '2026-02-20', 'APROBADO', '7.00', '2026-07-07'),
-    ('CUR-261', 'alumno-1003', '2026-02-21', 'REGULAR', NULL, NULL),
-    ('CUR-261', 'alumno-1004', '2026-02-21', 'DESAPROBADO', '3.00', '2026-07-07'),
-    ('CUR-261', 'alumno-1005', '2026-02-22', 'LIBRE', NULL, NULL),
-    ('CUR-261', 'alumno-1006', '2026-02-22', 'BAJA', NULL, NULL),
-    ('CUR-262', 'alumno-1001', '2026-02-20', 'APROBADO', '9.00', '2026-07-08'),
-    ('CUR-262', 'alumno-1002', '2026-02-20', 'REGULAR', NULL, NULL),
-    ('CUR-262', 'alumno-1003', '2026-02-21', 'APROBADO', '6.00', '2026-07-08'),
-    ('CUR-263', 'alumno-1008', '2026-02-23', 'APROBADO', '8.00', '2026-07-09'),
-    ('CUR-263', 'alumno-1009', '2026-02-23', 'REGULAR', NULL, NULL),
+    ('CUR-261', '00000000-0000-4000-9000-000000001001', '2026-02-20', 'APROBADO', '8.50', '2026-07-07'),
+    ('CUR-261', '00000000-0000-4000-9000-000000001002', '2026-02-20', 'APROBADO', '7.00', '2026-07-07'),
+    ('CUR-261', '00000000-0000-4000-9000-000000001003', '2026-02-21', 'REGULAR', NULL, NULL),
+    ('CUR-261', '00000000-0000-4000-9000-000000001004', '2026-02-21', 'DESAPROBADO', '3.00', '2026-07-07'),
+    ('CUR-261', '00000000-0000-4000-9000-000000001005', '2026-02-22', 'LIBRE', NULL, NULL),
+    ('CUR-261', '00000000-0000-4000-9000-000000001006', '2026-02-22', 'BAJA', NULL, NULL),
+    ('CUR-262', '00000000-0000-4000-9000-000000001001', '2026-02-20', 'APROBADO', '9.00', '2026-07-08'),
+    ('CUR-262', '00000000-0000-4000-9000-000000001002', '2026-02-20', 'REGULAR', NULL, NULL),
+    ('CUR-262', '00000000-0000-4000-9000-000000001003', '2026-02-21', 'APROBADO', '6.00', '2026-07-08'),
+    ('CUR-263', '00000000-0000-4000-9000-000000001008', '2026-02-23', 'APROBADO', '8.00', '2026-07-09'),
+    ('CUR-263', '00000000-0000-4000-9000-000000001009', '2026-02-23', 'REGULAR', NULL, NULL),
 
-    ('CUR-271', 'alumno-1001', '2026-07-20', 'CURSANDO', NULL, NULL),
-    ('CUR-271', 'alumno-1002', '2026-07-20', 'CURSANDO', NULL, NULL),
-    ('CUR-271', 'alumno-1003', '2026-07-21', 'CURSANDO', NULL, NULL),
-    ('CUR-272', 'alumno-1001', '2026-07-20', 'CURSANDO', NULL, NULL),
-    ('CUR-272', 'alumno-1003', '2026-07-21', 'CURSANDO', NULL, NULL),
-    ('CUR-274', 'alumno-1008', '2026-07-22', 'CURSANDO', NULL, NULL),
-    ('CUR-274', 'alumno-1009', '2026-07-22', 'CURSANDO', NULL, NULL),
+    ('CUR-271', '00000000-0000-4000-9000-000000001001', '2026-07-20', 'CURSANDO', NULL, NULL),
+    ('CUR-271', '00000000-0000-4000-9000-000000001002', '2026-07-20', 'CURSANDO', NULL, NULL),
+    ('CUR-271', '00000000-0000-4000-9000-000000001003', '2026-07-21', 'CURSANDO', NULL, NULL),
+    ('CUR-272', '00000000-0000-4000-9000-000000001001', '2026-07-20', 'CURSANDO', NULL, NULL),
+    ('CUR-272', '00000000-0000-4000-9000-000000001003', '2026-07-21', 'CURSANDO', NULL, NULL),
+    ('CUR-274', '00000000-0000-4000-9000-000000001008', '2026-07-22', 'CURSANDO', NULL, NULL),
+    ('CUR-274', '00000000-0000-4000-9000-000000001009', '2026-07-22', 'CURSANDO', NULL, NULL),
 
-    ('CUR-281', 'alumno-1004', '2026-10-28', 'INSCRIPTO', NULL, NULL),
-    ('CUR-281', 'alumno-1010', '2026-10-28', 'INSCRIPTO', NULL, NULL),
-    ('CUR-283', 'alumno-1011', '2026-10-29', 'INSCRIPTO', NULL, NULL)
+    ('CUR-281', '00000000-0000-4000-9000-000000001004', '2026-10-28', 'INSCRIPTO', NULL, NULL),
+    ('CUR-281', '00000000-0000-4000-9000-000000001010', '2026-10-28', 'INSCRIPTO', NULL, NULL),
+    ('CUR-283', '00000000-0000-4000-9000-000000001011', '2026-10-29', 'INSCRIPTO', NULL, NULL)
 ) AS d(curso, alumno, fecha, estado, nota, resultado)
 JOIN cursos c ON c.codigo = d.curso;
 

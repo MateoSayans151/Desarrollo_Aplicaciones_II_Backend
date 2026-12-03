@@ -1,6 +1,7 @@
 package ar.edu.universidad.gestionacademica.Repositorios;
 
 import ar.edu.universidad.gestionacademica.Entidades.*;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 
@@ -21,14 +22,22 @@ public interface InscripcionCursoRepositorio extends JpaRepository<InscripcionCu
             String alumnoId, Long periodoId, Long asignaturaId, Collection<EstadoInscripcionCurso> estados);
     long countByCursoIdAndEstadoNot(Long cursoId, EstadoInscripcionCurso estado);
 
-    // Resultados de cursada para /internal/v1/resultados-cursada: curso, asignatura, período y
-    // sede en la misma consulta (sin N+1).
-    @EntityGraph(attributePaths = {"curso", "curso.asignatura", "curso.periodo", "curso.sede"})
-    List<InscripcionCurso> findResultadosByOrderByCursoPeriodoIdDescCursoCodigoAscAlumnoIdAsc();
-    @EntityGraph(attributePaths = {"curso", "curso.asignatura", "curso.periodo", "curso.sede"})
-    List<InscripcionCurso> findResultadosByCursoPeriodoIdOrderByCursoCodigoAscAlumnoIdAsc(Long periodoId);
-    @EntityGraph(attributePaths = {"curso", "curso.asignatura", "curso.periodo", "curso.sede"})
-    List<InscripcionCurso> findResultadosByCursoIdOrderByAlumnoIdAsc(Long cursoId);
-    @EntityGraph(attributePaths = {"curso", "curso.asignatura", "curso.periodo", "curso.sede"})
-    List<InscripcionCurso> findResultadosByCursoIdAndCursoPeriodoIdOrderByAlumnoIdAsc(Long cursoId, Long periodoId);
+    // Backfill de /internal/v1/resultados-cursada (I-03): keyset por id de inscripción ascendente
+    // (id > desdeId), el tamaño de página lo fija el Pageable. Curso, asignatura, plan, carrera,
+    // período y sede en la misma consulta (sin N+1); los docentes se cargan aparte, en lote.
+    @EntityGraph(attributePaths = {"curso", "curso.asignatura", "curso.asignatura.plan",
+            "curso.asignatura.plan.carrera", "curso.periodo", "curso.sede"})
+    List<InscripcionCurso> findResultadosByIdGreaterThanOrderByIdAsc(Long desdeId, Pageable pagina);
+    @EntityGraph(attributePaths = {"curso", "curso.asignatura", "curso.asignatura.plan",
+            "curso.asignatura.plan.carrera", "curso.periodo", "curso.sede"})
+    List<InscripcionCurso> findResultadosByCursoPeriodoIdAndIdGreaterThanOrderByIdAsc(Long periodoId, Long desdeId,
+                                                                                      Pageable pagina);
+    @EntityGraph(attributePaths = {"curso", "curso.asignatura", "curso.asignatura.plan",
+            "curso.asignatura.plan.carrera", "curso.periodo", "curso.sede"})
+    List<InscripcionCurso> findResultadosByCursoIdAndIdGreaterThanOrderByIdAsc(Long cursoId, Long desdeId,
+                                                                              Pageable pagina);
+    @EntityGraph(attributePaths = {"curso", "curso.asignatura", "curso.asignatura.plan",
+            "curso.asignatura.plan.carrera", "curso.periodo", "curso.sede"})
+    List<InscripcionCurso> findResultadosByCursoIdAndCursoPeriodoIdAndIdGreaterThanOrderByIdAsc(
+            Long cursoId, Long periodoId, Long desdeId, Pageable pagina);
 }

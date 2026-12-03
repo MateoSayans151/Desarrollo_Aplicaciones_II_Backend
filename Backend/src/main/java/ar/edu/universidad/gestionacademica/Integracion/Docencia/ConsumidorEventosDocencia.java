@@ -18,9 +18,10 @@ import java.util.Set;
  * Consume la cola academic.teacher-events.v1 de CORE. La cola recibe todo teacher.#, así que
  * se filtra por eventType: sólo interesan la asistencia registrada y el resultado de examen.
  * <p>
- * Docencia todavía no publicó el contrato de {@code data} de estos eventos: por ahora se
- * guardan completos en el inbox (eventos_recibidos.payload), deduplicados por eventId, para
- * aplicarlos cuando se acuerde el formato. No declara colas ni bindings.
+ * Se guardan completos en el inbox (eventos_recibidos.payload), deduplicados por eventId, sólo
+ * como registro: M9 no los aplica (I-02). Gestión Académica no guarda asistencias ni notas de
+ * exámenes, sólo el resultado de la cursada, que Docencia informa por PUT. No declara colas ni
+ * bindings.
  */
 @Component
 @ConditionalOnProperty(prefix = "docencia.events", name = "enabled", havingValue = "true")

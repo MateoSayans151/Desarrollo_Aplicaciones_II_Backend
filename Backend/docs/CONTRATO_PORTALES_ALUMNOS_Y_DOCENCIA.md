@@ -96,7 +96,7 @@ se expande en una ocurrencia por semana dentro de sus fechas de inicio y fin.
 | Método | Ruta | Actividad |
 | --- | --- | --- |
 | `POST` | `/api/v1/planificacion/cursos` | Crear curso/comisión. |
-| `GET` | `/api/v1/planificacion/cursos?periodoId={id}` | Listar cursos; filtro de período opcional. |
+| `GET` | `/api/v1/planificacion/cursos?periodoId={id}` | Listar cursos; el filtro de período es opcional. `?docenteId=` responde `400 VALIDATION_ERROR`; los cursos de un docente se piden con `GET /api/v1/planificacion/docentes/{docenteId}/cursos` (I-14). |
 | `GET` | `/api/v1/planificacion/cursos/{cursoId}` | Obtener curso con docentes e inscripciones. |
 | `GET` | `/api/v1/planificacion/cursos/{cursoId}/docentes` | Listar docentes asignados al curso. |
 | `GET` | `/api/v1/planificacion/cursos/{cursoId}/alumnos` | Listar alumnos inscriptos y su estado académico. |
@@ -383,12 +383,12 @@ El curso incluye datos de asignatura y período de forma anidada, y los nombres 
     "inscriptosActivos": 30
   },
   "docentes": [
-    { "id": 3, "docenteId": "docente-123", "rol": "TITULAR" }
+    { "id": 3, "docenteId": "00000000-0000-4000-a000-000000000123", "rol": "TITULAR" }
   ],
   "inscripciones": [
     {
       "id": 71,
-      "alumnoId": "alumno-456",
+      "alumnoId": "00000000-0000-4000-9000-000000000456",
       "fechaInscripcion": "2026-07-15",
       "estado": "CURSANDO",
       "notaFinal": null,
@@ -481,7 +481,7 @@ El endpoint existente recibe el identificador del alumno en el cuerpo. Responde 
 
 ```json
 {
-  "alumnoId": "alumno-456"
+  "alumnoId": "00000000-0000-4000-9000-000000000456"
 }
 ```
 
@@ -504,7 +504,7 @@ Respuesta:
 ```json
 {
   "id": 71,
-  "alumnoId": "alumno-456",
+  "alumnoId": "00000000-0000-4000-9000-000000000456",
   "fechaInscripcion": "2026-07-15",
   "estado": "APROBADO",
   "notaFinal": 8.0,
@@ -518,8 +518,9 @@ Para `APROBADO` la `notaFinal` es obligatoria. Para `DESAPROBADO` puede omitirse
 así se cierra una cursada desaprobada sin nota numérica (acta de CURSADA del módulo de actas, I-19).
 Si un estado final llega sin `fechaResultado`, se usa la fecha actual del servidor; si es un
 reintento del mismo resultado (mismo estado y nota), se conserva la fecha ya registrada. La fecha
-nunca puede ser futura. Un cambio de estado, nota o fecha a `APROBADO`/`DESAPROBADO` publica
-`academic.course-result.published.v1`; repetir la misma petición no lo vuelve a publicar.
+nunca puede ser futura. Publica `academic.course-result.published.v1` todo cambio de estado, nota o
+fecha que entra en `APROBADO`, `DESAPROBADO`, `LIBRE` o `BAJA`, cambia dentro de esos estados o sale
+de ellos. Repetir la misma petición no lo vuelve a publicar.
 
 ```json
 { "estado": "DESAPROBADO", "notaFinal": null }
@@ -682,16 +683,16 @@ Al publicar un resultado final (`APROBADO` o `DESAPROBADO`; `fechaResultado` sie
 
 ```json
 {
-  "eventId": "acad-res-alumno-456-curso-42",
+  "eventId": "acad-res-00000000-0000-4000-9000-000000000456-curso-42",
   "sourceModule": "academica",
   "eventType": "resultado.publicado",
   "occurredAt": "2026-09-30T14:30:00Z",
   "payload": {
-    "alumnoId": "alumno-456",
+    "alumnoId": "00000000-0000-4000-9000-000000000456",
     "cursoId": 42,
     "materia": "BDD-310",
     "comision": "B1",
-    "docente": "docente-12",
+    "docente": "00000000-0000-4000-a000-000000000012",
     "sede": "Sede Montserrat",
     "cuatrimestre": "2026-2Q",
     "notaFinal": 8.0,

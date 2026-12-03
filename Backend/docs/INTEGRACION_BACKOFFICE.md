@@ -128,7 +128,7 @@ Base: `https://desarrolloaplicacionesiibackend-production.up.railway.app`. Se ll
 | `GET /internal/v1/sedes` | `Sede[]`: `{ id, nombre, direccion, backofficeSiteId, estado }` |
 | `GET /internal/v1/cursos?periodoId=` | `Curso[]`, igual que `GET /api/v1/planificacion/cursos` (`periodoId` opcional) |
 | `GET /internal/v1/cursos/{cursoId}` | `{ curso, docentes, inscripciones }`, igual que `GET /api/v1/planificacion/cursos/{id}` |
-| `GET /internal/v1/resultados-cursada?periodoId=&cursoId=` | Una fila por inscripción (incluye `BAJA`): `{ inscripcionId, cursoId, cursoCodigo, asignaturaId, asignaturaCodigo, asignaturaNombre, periodoId, sedeId, alumnoId, estado, notaFinal, fechaInscripcion, fechaResultado }`. Filtros opcionales. |
+| `GET /internal/v1/resultados-cursada?periodId=&courseId=&cursor=&limit=` | Backfill de Analítica (I-03). Devuelve `{ items, nextCursor }`, un item por inscripción y en cualquier estado. Cada item tiene el mismo formato que el `data` de `academic.course-result.published.v1` (ver `INTEGRACION_CORE.md`). En el backfill, `resultDate` es `null` cuando no hay fecha registrada. Filtros opcionales; también se aceptan los alias `periodoId` y `cursoId`. `limit` va de 1 a 500 (100 por defecto). Para la página siguiente se pasa `nextCursor` como `cursor`; en la última, `nextCursor` es `null`. Un `limit` fuera de rango o un cursor inválido responden `400`. |
 
 No publicamos un evento al activar un plan: el catálogo de CORE sólo nos asigna
 `academic.exam-scheduled.v1` y `academic.term-defined.v1`. Backoffice puede consultar

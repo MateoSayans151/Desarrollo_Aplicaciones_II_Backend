@@ -1,7 +1,9 @@
 package ar.edu.universidad.gestionacademica.Controllers;
 
 import ar.edu.universidad.gestionacademica.BusinessLogic.CursoServicio;
+import ar.edu.universidad.gestionacademica.Excepciones.SolicitudInvalidaException;
 import ar.edu.universidad.gestionacademica.Seguridad.AccesoAcademico;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -21,8 +23,18 @@ public class CursoController {
     @PostMapping @ResponseStatus(HttpStatus.CREATED)
     public CursoRespuestaDto crear(@Valid @RequestBody CrearCursoDto dto) { return servicio.crear(dto); }
 
+    /**
+     * I-14: docenteId no filtra este listado. Antes se ignoraba y devolvía todos los cursos; ahora se
+     * rechaza (aunque venga vacío) para que quien llama use la ruta de los cursos del docente.
+     */
     @GetMapping
-    public List<CursoRespuestaDto> listar(@RequestParam(required = false) Long periodoId) { return servicio.listar(periodoId); }
+    public List<CursoRespuestaDto> listar(@RequestParam(required = false) Long periodoId, HttpServletRequest request) {
+        if (request.getParameterMap().containsKey("docenteId")) {
+            throw new SolicitudInvalidaException("docenteId no es un filtro de /planificacion/cursos. Para los cursos "
+                    + "de un docente usá GET /api/v1/planificacion/docentes/{docenteId}/cursos");
+        }
+        return servicio.listar(periodoId);
+    }
 
     @GetMapping("/{cursoId}")
     public CursoDetalleAcademicoRespuestaDto detalle(@PathVariable Long cursoId) { return servicio.detalle(cursoId); }

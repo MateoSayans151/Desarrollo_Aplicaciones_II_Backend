@@ -1,21 +1,16 @@
 package ar.edu.universidad.gestionacademica.Modelos;
 
-import ar.edu.universidad.gestionacademica.Entidades.EstadoInscripcionCurso;
-
-import java.math.BigDecimal;
-import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
 
 /** Respuestas propias de /internal/v1/** que no tienen equivalente en /api/v1. */
 public final class InternoDto {
     private InternoDto() { }
 
     /**
-     * Una fila por inscripción a un curso, plana para que Analítica agregue sin más llamadas.
-     * {@code notaFinal} y {@code fechaResultado} son null mientras no haya resultado final.
+     * Una página del backfill de resultados de cursada (I-03). Cada item tiene exactamente el formato
+     * del {@code data} de academic.course-result.published.v1 (sin eventId ni occurredAt).
+     * {@code nextCursor} es opaco y es null en la última página.
      */
-    public record ResultadoCursadaDto(Long inscripcionId, Long cursoId, String cursoCodigo,
-                                      Long asignaturaId, String asignaturaCodigo, String asignaturaNombre,
-                                      Long periodoId, Long sedeId, String alumnoId,
-                                      EstadoInscripcionCurso estado, BigDecimal notaFinal,
-                                      LocalDate fechaInscripcion, LocalDate fechaResultado) { }
+    public record PaginaResultadosCursadaDto(List<Map<String, Object>> items, String nextCursor) { }
 }

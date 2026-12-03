@@ -4,6 +4,7 @@ import ar.edu.universidad.gestionacademica.Excepciones.CredencialesInvalidasExce
 import ar.edu.universidad.gestionacademica.Excepciones.IntegracionExternaException;
 import ar.edu.universidad.gestionacademica.Excepciones.RecursoNoEncontradoException;
 import ar.edu.universidad.gestionacademica.Excepciones.ReglaNegocioException;
+import ar.edu.universidad.gestionacademica.Excepciones.SolicitudInvalidaException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
@@ -54,6 +55,14 @@ public class ManejadorErrores extends ResponseEntityExceptionHandler {
     public ResponseEntity<Object> manejarReglaNegocio(ReglaNegocioException ex,
                                                       HttpServletRequest request) {
         return respuesta(HttpStatus.BAD_REQUEST, "Regla de negocio", "BUSINESS_RULE_VIOLATION",
+                ex.getMessage(), request, null);
+    }
+
+    @ExceptionHandler(SolicitudInvalidaException.class)
+    public ResponseEntity<Object> manejarSolicitudInvalida(SolicitudInvalidaException ex,
+                                                           HttpServletRequest request) {
+        log.warn("Solicitud rechazada en {}: {}", request.getRequestURI(), ex.getMessage());
+        return respuesta(HttpStatus.BAD_REQUEST, "Solicitud inválida", "VALIDATION_ERROR",
                 ex.getMessage(), request, null);
     }
 

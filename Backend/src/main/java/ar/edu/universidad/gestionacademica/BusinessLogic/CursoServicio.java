@@ -3,6 +3,7 @@ package ar.edu.universidad.gestionacademica.BusinessLogic;
 import ar.edu.universidad.gestionacademica.Entidades.*;
 import ar.edu.universidad.gestionacademica.Excepciones.*;
 import ar.edu.universidad.gestionacademica.Integracion.Analitica.EventoResultadoPublicado;
+import ar.edu.universidad.gestionacademica.Integracion.Core.CambioResultadoCursada;
 import ar.edu.universidad.gestionacademica.Modelos.CursoDelDocenteRespuestaDto;
 import ar.edu.universidad.gestionacademica.Modelos.EventoNotificacionDto;
 import ar.edu.universidad.gestionacademica.Repositorios.*;
@@ -181,12 +182,16 @@ public class CursoServicio {
         validarCorrelatividades(alumnoId, asignaturaId);
         if (anterior.isPresent()) {
             InscripcionCurso reinscripcion = anterior.get();
+            CambioResultadoCursada.Foto antes = CambioResultadoCursada.Foto.de(reinscripcion);
             reinscripcion.setEstado(EstadoInscripcionCurso.INSCRIPTO);
             reinscripcion.setFechaInscripcion(LocalDate.now());
             reinscripcion.setNotaFinal(null);
             reinscripcion.setFechaResultado(null);
+            // BAJA→INSCRIPTO: Analítica tiene que dejar de contar la baja (I-03).
+            publicarCambioResultado(antes, reinscripcion);
             return respuesta(reinscripcion);
         }
+        // Una inscripción nueva (INSCRIPTO) no es un resultado: no publica academic.course-result.published.v1.
         InscripcionCurso inscripcion = inscripciones.save(InscripcionCurso.builder().curso(curso)
                 .alumnoId(alumnoId).fechaInscripcion(LocalDate.now()).build());
         return respuesta(inscripcion);
@@ -198,6 +203,7 @@ public class CursoServicio {
         validarResultadoFinal(dto);
         validarEstadoInscripcion(inscripcion, dto);
         LocalDate fecha = fechaResultado(inscripcion, dto);
+        CambioResultadoCursada.Foto antes = CambioResultadoCursada.Foto.de(inscripcion);
         // Idempotente para los reintentos del push de actas (M2): sin cambios no se republica el resultado.
         boolean cambio = dto.estado() != inscripcion.getEstado()
                 || !mismaNota(dto.notaFinal(), inscripcion.getNotaFinal())
@@ -208,6 +214,7 @@ public class CursoServicio {
         if (cambio && esResultadoPublicado(inscripcion)) {
             eventos.publishEvent(new EventoResultadoPublicado(eventoResultado(inscripcion)));
         }
+        publicarCambioResultado(antes, inscripcion);
         return respuesta(inscripcion);
     }
 
@@ -236,6 +243,7 @@ public class CursoServicio {
         }
         LocalDate fecha = dto.fechaResultado() == null ? LocalDate.now() : dto.fechaResultado();
         validarFechaResultado(fecha);
+        CambioResultadoCursada.Foto antes = CambioResultadoCursada.Foto.de(inscripcion);
         boolean cambio = inscripcion.getNotaFinal() == null
                 || dto.notaFinal().compareTo(inscripcion.getNotaFinal()) != 0
                 || dto.estado() != inscripcion.getEstado()
@@ -246,12 +254,22 @@ public class CursoServicio {
         if (cambio) {
             eventos.publishEvent(new EventoResultadoPublicado(eventoResultado(inscripcion)));
         }
+        publicarCambioResultado(antes, inscripcion);
         return respuestaNota(inscripcion);
     }
 
     private InscripcionCurso buscarInscripcion(Long cursoId, String alumnoId) {
         return inscripciones.findByCursoIdAndAlumnoId(cursoId, alumnoId.trim())
                 .orElseThrow(() -> new RecursoNoEncontradoException("Inscripción no encontrada"));
+    }
+
+    /**
+     * academic.course-result.published.v1 (I-03): un evento por inscripción cuando cambió estado, nota o
+     * fecha y el estado anterior o el nuevo es un resultado (ver {@link CambioResultadoCursada#debePublicarse}).
+     * Independiente de {@link EventoResultadoPublicado}, que sigue igual para el canal legado de Analítica.
+     */
+    private void publicarCambioResultado(CambioResultadoCursada.Foto antes, InscripcionCurso inscripcion) {
+        CambioResultadoCursada.detectar(antes, inscripcion).ifPresent(cambio -> eventos.publishEvent(cambio));
     }
 
     private NotaFinalCursoRespuestaDto respuestaNota(InscripcionCurso inscripcion) {
