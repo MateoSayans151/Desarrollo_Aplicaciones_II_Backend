@@ -153,7 +153,9 @@ public class CursoServicio {
     }
 
     public InscripcionCursoRespuestaDto inscribirAlumno(Long cursoId, CrearInscripcionCursoDto dto) {
-        Curso curso = buscarCurso(cursoId);
+        // W-51: el lock sobre la fila del curso serializa las inscripciones concurrentes al mismo curso,
+        // así el conteo de cupo de abajo ve las inscripciones ya confirmadas por las transacciones previas.
+        Curso curso = buscarCursoParaInscribir(cursoId);
         if (curso.getEstado() == EstadoCurso.CANCELADO) {
             throw new ReglaNegocioException("No se permiten inscripciones en un curso cancelado");
         }
@@ -403,6 +405,11 @@ public class CursoServicio {
 
     private Curso buscarCurso(Long id) {
         return cursos.findById(id).orElseThrow(() -> new RecursoNoEncontradoException("Curso no encontrado"));
+    }
+    /** Igual que buscarCurso pero con lock pesimista de escritura (W-51); usar sólo donde se ocupa cupo. */
+    private Curso buscarCursoParaInscribir(Long id) {
+        return cursos.findByIdParaInscribir(id)
+                .orElseThrow(() -> new RecursoNoEncontradoException("Curso no encontrado"));
     }
     private Asignatura buscarAsignatura(Long id) {
         return asignaturas.findById(id).orElseThrow(() -> new RecursoNoEncontradoException("Asignatura no encontrada"));

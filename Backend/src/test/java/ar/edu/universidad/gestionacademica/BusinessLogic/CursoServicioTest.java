@@ -168,7 +168,7 @@ class CursoServicioTest {
         curso.getPeriodo().setInscripcionHasta(LocalDate.now().plusDays(1));
         var baja = InscripcionCurso.builder().id(1L).curso(curso).alumnoId("alumno-1")
                 .estado(EstadoInscripcionCurso.BAJA).fechaInscripcion(LocalDate.now().minusDays(9)).build();
-        when(cursos.findById(42L)).thenReturn(Optional.of(curso));
+        when(cursos.findByIdParaInscribir(42L)).thenReturn(Optional.of(curso));
         when(inscripciones.findByCursoIdAndAlumnoId(42L, "alumno-1")).thenReturn(Optional.of(baja));
 
         var respuesta = servicio.inscribirAlumno(42L, new CursoDto.CrearInscripcionCursoDto(" alumno-1 "));
@@ -194,7 +194,7 @@ class CursoServicioTest {
         curso.setCupoMaximo(10);
         curso.getPeriodo().setInscripcionDesde(LocalDate.now().minusDays(1));
         curso.getPeriodo().setInscripcionHasta(LocalDate.now().plusDays(1));
-        when(cursos.findById(42L)).thenReturn(Optional.of(curso));
+        when(cursos.findByIdParaInscribir(42L)).thenReturn(Optional.of(curso));
         when(inscripciones.findByCursoIdAndAlumnoId(42L, "alumno-1")).thenReturn(Optional.empty());
         when(inscripciones.save(any(InscripcionCurso.class))).thenAnswer(invocation -> {
             InscripcionCurso nueva = invocation.getArgument(0);
@@ -206,6 +206,37 @@ class CursoServicioTest {
 
         assertThat(respuesta.estado()).isEqualTo(EstadoInscripcionCurso.INSCRIPTO);
         verifyNoInteractions(eventos);
+    }
+
+    @Test
+    void inscribirBloqueaElCursoAntesDeContarElCupo() {
+        // W-51: el curso se lee con lock pesimista (findByIdParaInscribir) antes del conteo de cupo.
+        var curso = cursoEnEstado(EstadoCurso.PLANIFICADO, LocalDate.now().plusDays(30));
+        curso.setCupoMaximo(1);
+        curso.getPeriodo().setInscripcionDesde(LocalDate.now().minusDays(1));
+        curso.getPeriodo().setInscripcionHasta(LocalDate.now().plusDays(1));
+        when(cursos.findByIdParaInscribir(42L)).thenReturn(Optional.of(curso));
+        when(inscripciones.findByCursoIdAndAlumnoId(42L, "alumno-2")).thenReturn(Optional.empty());
+        when(inscripciones.countByCursoIdAndEstadoNot(42L, EstadoInscripcionCurso.BAJA)).thenReturn(1L);
+
+        assertThatThrownBy(() -> servicio.inscribirAlumno(42L, new CursoDto.CrearInscripcionCursoDto("alumno-2")))
+                .hasMessage("El curso alcanzó su cupo máximo");
+
+        var orden = inOrder(cursos, inscripciones);
+        orden.verify(cursos).findByIdParaInscribir(42L);
+        orden.verify(inscripciones).countByCursoIdAndEstadoNot(42L, EstadoInscripcionCurso.BAJA);
+        verify(cursos, never()).findById(any());
+        verify(inscripciones, never()).save(any());
+    }
+
+    @Test
+    void inscribirEnCursoInexistenteDevuelveNoEncontrado() {
+        when(cursos.findByIdParaInscribir(99L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> servicio.inscribirAlumno(99L, new CursoDto.CrearInscripcionCursoDto("alumno-1")))
+                .isInstanceOf(ar.edu.universidad.gestionacademica.Excepciones.RecursoNoEncontradoException.class)
+                .hasMessage("Curso no encontrado");
+        verifyNoInteractions(inscripciones);
     }
 
     @Test
