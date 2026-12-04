@@ -17,6 +17,7 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.Instant;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.TemporalAdjusters;
 import java.util.Comparator;
 import java.util.List;
@@ -34,6 +35,10 @@ public class CursoServicio {
     private static final LocalTime HORA_INICIO_TARDE = LocalTime.of(13, 0);
     private static final LocalTime HORA_INICIO_NOCHE = LocalTime.of(18, 0);
     private static final LocalTime HORA_CIERRE = LocalTime.of(23, 0);
+    private static final String CURSO_CON_TITULAR = "El curso ya tiene un docente titular";
+    // Cursos que no ocupan al docente: no chocan con otro horario.
+    private static final Set<EstadoCurso> CURSOS_SIN_DICTADO = Set.of(EstadoCurso.CANCELADO, EstadoCurso.FINALIZADO);
+    private static final DateTimeFormatter HORA = DateTimeFormatter.ofPattern("HH:mm");
 
     private final CursoRepositorio cursos;
     private final AsignaturaRepositorio asignaturas;
@@ -140,9 +145,76 @@ public class CursoServicio {
         if (cursoDocentes.existsByCursoIdAndDocenteId(cursoId, docenteId)) {
             throw new ReglaNegocioException("El docente ya está asignado al curso");
         }
+        if (dto.rol() == RolDocenteCurso.TITULAR && cursoDocentes.existsByCursoIdAndRol(cursoId, RolDocenteCurso.TITULAR)) {
+            throw new ReglaNegocioException(CURSO_CON_TITULAR);
+        }
+        validarSuperposicionDocente(docenteId, curso, curso.getDiaSemana(), curso.getHoraInicio(), curso.getHoraFin());
         CursoDocente asignacion = cursoDocentes.save(CursoDocente.builder().curso(curso)
                 .docenteId(docenteId).rol(dto.rol()).build());
         return respuesta(asignacion);
+    }
+
+    /**
+     * Cambia el rol de un docente ya asignado. Un solo TITULAR por curso; el mismo rol responde sin cambios.
+     * No revalida la superposición horaria: el horario del docente en el curso no cambia.
+     */
+    public CursoDocenteRespuestaDto actualizarRolDocente(Long cursoId, String docenteId, ActualizarRolDocenteDto dto) {
+        CursoDocente asignacion = buscarAsignacionModificable(cursoId, docenteId);
+        if (asignacion.getRol() == dto.rol()) return respuesta(asignacion);
+        if (dto.rol() == RolDocenteCurso.TITULAR && cursoDocentes.existsByCursoIdAndRolAndIdNot(
+                cursoId, RolDocenteCurso.TITULAR, asignacion.getId())) {
+            throw new ReglaNegocioException(CURSO_CON_TITULAR);
+        }
+        asignacion.setRol(dto.rol());
+        return respuesta(asignacion);
+    }
+
+    /**
+     * Quita un docente del curso (también al único titular: el curso queda sin titular). No publica eventos:
+     * los eventos futuros arman teachers[] al publicarse, con los docentes que tenga el curso en ese momento.
+     */
+    public void quitarDocente(Long cursoId, String docenteId) {
+        cursoDocentes.delete(buscarAsignacionModificable(cursoId, docenteId));
+    }
+
+    private CursoDocente buscarAsignacionModificable(Long cursoId, String docenteId) {
+        Curso curso = buscarCurso(cursoId);
+        validarCursoModificable(curso);
+        return cursoDocentes.findByCursoIdAndDocenteId(cursoId, docenteId.trim())
+                .orElseThrow(() -> new RecursoNoEncontradoException("El docente no está asignado al curso"));
+    }
+
+    /**
+     * Un docente no puede dictar dos cursos activos (ni CANCELADO ni FINALIZADO) el mismo día en horarios y
+     * fechas que se cruzan. Si el curso no tiene día, horas o fechas, no hay con qué comparar. Se informa el
+     * primer curso en conflicto por código.
+     */
+    private void validarSuperposicionDocente(String docenteId, Curso curso, DayOfWeek diaSemana,
+                                             LocalTime horaInicio, LocalTime horaFin) {
+        if (diaSemana == null || horaInicio == null || horaFin == null
+                || curso.getFechaInicio() == null || curso.getFechaFin() == null) {
+            return;
+        }
+        List<Curso> conflictos = cursoDocentes.findCursosEnConflictoHorario(docenteId, curso.getId(),
+                CURSOS_SIN_DICTADO, diaSemana, horaInicio, horaFin, curso.getFechaInicio(), curso.getFechaFin());
+        if (!conflictos.isEmpty()) {
+            Curso otro = conflictos.get(0);
+            throw new ReglaNegocioException("El docente " + docenteId + " ya dicta el curso " + otro.getCodigo()
+                    + " el " + nombreDia(otro.getDiaSemana()) + " de " + otro.getHoraInicio().format(HORA)
+                    + " a " + otro.getHoraFin().format(HORA));
+        }
+    }
+
+    private static String nombreDia(DayOfWeek dia) {
+        return switch (dia) {
+            case MONDAY -> "Lunes";
+            case TUESDAY -> "Martes";
+            case WEDNESDAY -> "Miércoles";
+            case THURSDAY -> "Jueves";
+            case FRIDAY -> "Viernes";
+            case SATURDAY -> "Sábado";
+            case SUNDAY -> "Domingo";
+        };
     }
 
     public CursoRespuestaDto actualizarEstado(Long cursoId, ActualizarEstadoCursoDto dto) {
@@ -292,6 +364,11 @@ public class CursoServicio {
         }
         validarAsignacionesPuntuales(aula.getId(), dto.diaSemana(), curso.getFechaInicio(), curso.getFechaFin(),
                 dto.horaInicio(), dto.horaFin());
+        // El nuevo horario no puede chocar con otro curso de alguno de los docentes ya asignados.
+        for (CursoDocente asignacion : cursoDocentes.findByCursoIdOrderById(cursoId)) {
+            validarSuperposicionDocente(asignacion.getDocenteId(), curso, dto.diaSemana(), dto.horaInicio(),
+                    dto.horaFin());
+        }
         curso.setAula(aula);
         curso.setDiaSemana(dto.diaSemana());
         curso.setHoraInicio(dto.horaInicio());

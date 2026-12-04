@@ -181,7 +181,9 @@ reemplazar la autenticación local por OAuth2/SSO de la universidad.
 | GET | `/api/v1/planificacion/cursos/{id}/docentes` | Listar docentes asignados al curso |
 | GET | `/api/v1/planificacion/cursos/{id}/alumnos` | Listar alumnos inscriptos y sus resultados |
 | PUT | `/api/v1/planificacion/cursos/{id}/estado` | Actualizar estado del curso |
-| POST | `/api/v1/planificacion/cursos/{id}/docentes` | Asignar docente externo al curso |
+| POST | `/api/v1/planificacion/cursos/{id}/docentes` | Asignar docente externo al curso (un solo titular; sin superposición horaria del docente) |
+| PUT | `/api/v1/planificacion/cursos/{id}/docentes/{docenteId}` | Cambiar el rol del docente en el curso |
+| DELETE | `/api/v1/planificacion/cursos/{id}/docentes/{docenteId}` | Quitar el docente del curso |
 | POST | `/api/v1/planificacion/cursos/{id}/inscripciones` | Inscribir alumno |
 | PUT | `/api/v1/planificacion/cursos/{id}/inscripciones/{alumnoId}` | Actualizar estado o resultado de la inscripción (`DESAPROBADO` admite nota nula; sin fecha se usa la actual) |
 | GET | `/api/v1/planificacion/alumnos/{alumnoId}/inscripciones?periodoId={id}` | Listar inscripciones de un alumno; el período es opcional |

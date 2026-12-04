@@ -36,6 +36,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -142,6 +143,8 @@ class SeguridadEscrituraActasTest {
         verify(cursos, never()).inscribirAlumno(any(), any());
         verify(cursos, never()).actualizarEstado(any(), any());
         verify(cursos, never()).asignarDocente(any(), any());
+        verify(cursos, never()).actualizarRolDocente(any(), any(), any());
+        verify(cursos, never()).quitarDocente(any(), any());
         verify(cursos, never()).actualizarHorario(any(), any());
         verify(estructura, never()).crearCarrera(any());
     }
@@ -178,6 +181,9 @@ class SeguridadEscrituraActasTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"estado\":\"FINALIZADO\"}"),
                 post("/api/v1/planificacion/cursos/42/docentes").with(servicio(nombre))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"docenteId\":\"8b0c1f6e-0000-0000-0000-00000000d0d0\",\"rol\":\"TITULAR\"}"),
+                put("/api/v1/planificacion/cursos/42/docentes/8b0c1f6e-0000-0000-0000-00000000d0d0").with(servicio(nombre))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"rol\":\"ADJUNTO\"}"),
+                delete("/api/v1/planificacion/cursos/42/docentes/8b0c1f6e-0000-0000-0000-00000000d0d0").with(servicio(nombre)),
                 put("/api/v1/planificacion/cursos/42/horario").with(servicio(nombre))
                         .contentType(MediaType.APPLICATION_JSON).content("{}"),
                 post("/api/v1/planificacion/periodos").with(servicio(nombre))

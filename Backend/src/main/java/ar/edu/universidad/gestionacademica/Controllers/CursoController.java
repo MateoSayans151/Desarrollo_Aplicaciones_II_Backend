@@ -61,6 +61,17 @@ public class CursoController {
         return servicio.asignarDocente(cursoId, dto);
     }
 
+    @PutMapping("/{cursoId}/docentes/{docenteId}")
+    public CursoDocenteRespuestaDto actualizarRolDocente(@PathVariable Long cursoId, @PathVariable String docenteId,
+                                                         @Valid @RequestBody ActualizarRolDocenteDto dto) {
+        return servicio.actualizarRolDocente(cursoId, docenteId, dto);
+    }
+
+    @DeleteMapping("/{cursoId}/docentes/{docenteId}") @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void quitarDocente(@PathVariable Long cursoId, @PathVariable String docenteId) {
+        servicio.quitarDocente(cursoId, docenteId);
+    }
+
     @PostMapping("/{cursoId}/inscripciones") @ResponseStatus(HttpStatus.CREATED)
     public InscripcionCursoRespuestaDto inscribirAlumno(@PathVariable Long cursoId,
                                                         @Valid @RequestBody CrearInscripcionCursoDto dto) {

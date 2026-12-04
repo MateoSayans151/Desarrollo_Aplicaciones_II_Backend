@@ -55,6 +55,8 @@ public final class CursoDto {
             @NotNull(message = DOCENTE_ID_INVALIDO) @Pattern(regexp = USER_ID_CORE, message = DOCENTE_ID_INVALIDO)
             String docenteId,
             @NotNull RolDocenteCurso rol) { }
+    /** Cambio de rol de un docente ya asignado (PUT /cursos/{cursoId}/docentes/{docenteId}). */
+    public record ActualizarRolDocenteDto(@NotNull RolDocenteCurso rol) { }
     public record CursoDocenteRespuestaDto(Long id, String docenteId, RolDocenteCurso rol) { }
 
     public record CrearInscripcionCursoDto(

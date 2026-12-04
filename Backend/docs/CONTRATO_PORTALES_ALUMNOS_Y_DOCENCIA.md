@@ -103,6 +103,8 @@ se expande en una ocurrencia por semana dentro de sus fechas de inicio y fin.
 | `PUT` | `/api/v1/planificacion/cursos/{cursoId}/estado` | Cambiar estado del curso. |
 | `PUT` | `/api/v1/planificacion/cursos/{cursoId}/horario` | Cambiar día, aula y rango horario. |
 | `POST` | `/api/v1/planificacion/cursos/{cursoId}/docentes` | Asignar docente externo y rol. |
+| `PUT` | `/api/v1/planificacion/cursos/{cursoId}/docentes/{docenteId}` | Cambiar el rol de un docente del curso. Sólo administración. |
+| `DELETE` | `/api/v1/planificacion/cursos/{cursoId}/docentes/{docenteId}` | Quitar un docente del curso (`204`). Sólo administración. |
 | `POST` | `/api/v1/planificacion/cursos/{cursoId}/inscripciones` | Inscribir alumno. |
 | `PUT` | `/api/v1/planificacion/cursos/{cursoId}/inscripciones/{alumnoId}` | Actualizar estado o resultado de inscripción. |
 | `GET` | `/api/v1/planificacion/alumnos/{alumnoId}/inscripciones?periodoId={id}` | Listar inscripciones de un alumno. |
@@ -142,8 +144,10 @@ id que no sea UUID responde 400 `VALIDATION_ERROR` con el detalle en `errors.alu
 | Crear turno de examen | `{ "nombre", "fechaInicio", "fechaFin", "inscripcionDesde", "inscripcionHasta" }` | `201`; turno creado. |
 | Crear curso | `{ "codigo", "asignaturaId", "periodoId", "sedeId", "modalidad", "cupoMaximo", "fechaInicio", "fechaFin", "turno", "horaInicio", "horaFin", "diaSemana", "aulaId", "asistenciaMinima", "promedioMinimo" }` | `201`; crea el curso y sus condiciones de regularidad en una única transacción. `diaSemana` admite `MONDAY` a `SATURDAY`. |
 | Cambiar estado de curso | `{ "estado": "PLANIFICADO|EN_CURSO|FINALIZADO|CANCELADO" }` | `200`; curso actualizado. |
-| Cambiar horario de curso | `{ "aulaId", "diaSemana", "horaInicio", "horaFin" }` | `200`; curso actualizado después de revalidar aula y solapamiento. `diaSemana` admite `MONDAY` a `SATURDAY`. |
-| Asignar docente | `{ "docenteId", "rol": "TITULAR|ADJUNTO|AUXILIAR" }` | `201`; vínculo docente-curso. |
+| Cambiar horario de curso | `{ "aulaId", "diaSemana", "horaInicio", "horaFin" }` | `200`; curso actualizado después de revalidar aula y solapamiento, también con los otros cursos de sus docentes. `diaSemana` admite `MONDAY` a `SATURDAY`. |
+| Asignar docente | `{ "docenteId", "rol": "TITULAR|ADJUNTO|AUXILIAR" }` | `201`; vínculo docente-curso. `400 BUSINESS_RULE_VIOLATION` si el curso está finalizado o cancelado, si el docente ya está en el curso, si se pide `TITULAR` y el curso ya tiene uno ("El curso ya tiene un docente titular") o si el docente ya dicta otro curso activo el mismo día en un horario y fechas que se cruzan ("El docente … ya dicta el curso … el … de … a …"). |
+| Cambiar rol de docente | `{ "rol": "TITULAR|ADJUNTO|AUXILIAR" }` | `200`; `{ id, docenteId, rol }`. Un solo `TITULAR` por curso; el mismo rol responde sin cambios. `404` si el docente no está en el curso. |
+| Quitar docente | sin body | `204`. Se puede quitar al único titular. Las notas ya cargadas no se pierden: el resultado es de la inscripción. `404` si el docente no está en el curso. |
 | Inscribir alumno | `{ "alumnoId" }` | `201`; inscripción en estado `INSCRIPTO`. |
 | Cambiar inscripción | `{ "estado", "notaFinal"?, "fechaResultado"? }` | `200`; inscripción actualizada. `APROBADO` exige `notaFinal`; `DESAPROBADO` la admite nula (cursada desaprobada sin nota). Para `APROBADO`/`DESAPROBADO` sin `fechaResultado` se usa la fecha actual. |
 | Cargar nota final | `{ "notaFinal", "estado": "APROBADO|DESAPROBADO", "fechaResultado"? }` | `200`; nota publicada. Si falta fecha se usa la fecha actual. |

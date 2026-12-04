@@ -167,6 +167,7 @@ desde el código. No hace falta la cola `academic.regularity.v1` que habíamos p
 | --- | --- |
 | `GET /api/v1/academica/**`, `periodos`, `turnos-examen`, `cursos` (listado), `sedes/**`, agendas, `GET /api/v1/regularidad/cursos/{id}` | Administración, `STUDENT`, `TEACHER` y el servicio de Docencia. |
 | `GET cursos/{id}`, `/docentes`, `/alumnos`, `/notas` | Administración, el docente asignado al curso o el servicio de Docencia. |
+| `POST`, `PUT` y `DELETE cursos/{id}/docentes[/{docenteId}]` | Sólo administración. Docente, servicio de Docencia y alumno: 403. |
 | `PUT cursos/{id}/notas/{alumnoId}`, `PUT cursos/{id}/inscripciones/{alumnoId}` | Administración, el docente asignado al curso o el servicio de Docencia (claim `service` en `CORE_DOCENCIA_SERVICES`; I-14, I-22). |
 | `PUT /api/v1/regularidad/cursos/{id}` | Administración o el docente asignado al curso. |
 | `GET cursos/{id}/notas/{alumnoId}` | Administración, el docente del curso, el propio alumno o el servicio de Docencia. |

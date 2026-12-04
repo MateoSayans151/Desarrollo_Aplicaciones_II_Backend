@@ -85,6 +85,13 @@ public class ConfiguracionSeguridad {
                         // CORE_INTERNAL_ALLOWED_SERVICES; ni personas ni la sesión local. Va antes
                         // que las reglas de /api/v1 y cubre toda ruta nueva; otro método cae en denyAll.
                         .requestMatchers(HttpMethod.GET, "/internal/v1/**").access(acceso.servicioInterno())
+                        // Cambiar el rol o quitar un docente de un curso: sólo la administración. Explícito y
+                        // primero, para que ninguna regla más amplia de abajo (docente del curso, servicio de
+                        // Docencia, alumno) llegue a abrirlas.
+                        .requestMatchers(HttpMethod.PUT, CURSOS + "/{cursoId}/docentes/{docenteId}")
+                                .access(acceso.administrativo())
+                        .requestMatchers(HttpMethod.DELETE, CURSOS + "/{cursoId}/docentes/{docenteId}")
+                                .access(acceso.administrativo())
                         // El servicio de Docencia (G2, CORE_DOCENCIA_SERVICES) entra sólo por las reglas que
                         // lo nombran: lecturas de los portales, cursos de un docente y resultado final (I-14).
                         // Datos personales de un curso: administración, el docente que lo dicta (el alumno,
