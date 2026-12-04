@@ -39,10 +39,27 @@ public final class CursoDto {
 
     public record ActualizarEstadoCursoDto(@NotNull EstadoCurso estado) { }
 
-    public record CrearCursoDocenteDto(@NotBlank @Size(max = 100) String docenteId, @NotNull RolDocenteCurso rol) { }
+    /**
+     * W-59: en UADEnet el id de alumno y de docente es el userId de CORE/Backoffice, un UUID canónico
+     * (8-4-4-4-12 hex, mayúsculas o minúsculas). Al dar de alta una inscripción o asignar un docente se
+     * rechaza cualquier otro texto (I-36: ids como 'alumno-1001' que Backoffice no reconoce). No se
+     * normaliza a minúsculas: el alumno que se inscribe a sí mismo se compara tal cual con el sub del JWT.
+     */
+    public static final String USER_ID_CORE = "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$";
+
+    public static final String DOCENTE_ID_INVALIDO = "docenteId tiene que ser el userId (UUID) de CORE/Backoffice";
+    public static final String ALUMNO_ID_INVALIDO = "alumnoId tiene que ser el userId (UUID) de CORE/Backoffice";
+
+    // @NotNull + @Pattern (y no @NotBlank): el vacío lo rechaza el patrón, así el campo tiene un único mensaje.
+    public record CrearCursoDocenteDto(
+            @NotNull(message = DOCENTE_ID_INVALIDO) @Pattern(regexp = USER_ID_CORE, message = DOCENTE_ID_INVALIDO)
+            String docenteId,
+            @NotNull RolDocenteCurso rol) { }
     public record CursoDocenteRespuestaDto(Long id, String docenteId, RolDocenteCurso rol) { }
 
-    public record CrearInscripcionCursoDto(@NotBlank @Size(max = 100) String alumnoId) { }
+    public record CrearInscripcionCursoDto(
+            @NotNull(message = ALUMNO_ID_INVALIDO) @Pattern(regexp = USER_ID_CORE, message = ALUMNO_ID_INVALIDO)
+            String alumnoId) { }
     public record ActualizarInscripcionCursoDto(@NotNull EstadoInscripcionCurso estado,
                                                  @DecimalMin("0.0") @DecimalMax("10.0") BigDecimal notaFinal,
                                                  LocalDate fechaResultado) { }

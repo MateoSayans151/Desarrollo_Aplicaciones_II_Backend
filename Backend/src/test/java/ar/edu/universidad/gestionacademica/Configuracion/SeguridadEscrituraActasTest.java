@@ -177,7 +177,7 @@ class SeguridadEscrituraActasTest {
                 put("/api/v1/planificacion/cursos/42/estado").with(servicio(nombre))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"estado\":\"FINALIZADO\"}"),
                 post("/api/v1/planificacion/cursos/42/docentes").with(servicio(nombre))
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"docenteId\":\"x\",\"rol\":\"TITULAR\"}"),
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"docenteId\":\"8b0c1f6e-0000-0000-0000-00000000d0d0\",\"rol\":\"TITULAR\"}"),
                 put("/api/v1/planificacion/cursos/42/horario").with(servicio(nombre))
                         .contentType(MediaType.APPLICATION_JSON).content("{}"),
                 post("/api/v1/planificacion/periodos").with(servicio(nombre))

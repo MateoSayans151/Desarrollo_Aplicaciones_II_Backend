@@ -20,6 +20,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 class CursoServicioTest {
+    // W-59: los ids de alumno son el userId (UUID) de CORE/Backoffice.
+    private static final String ALUMNO_1 = "8b0c1f6e-0000-0000-0000-00000000a1a1";
+    private static final String ALUMNO_2 = "8b0c1f6e-0000-0000-0000-00000000a2a2";
+
     private final CursoRepositorio cursos = mock(CursoRepositorio.class);
     private final AsignaturaRepositorio asignaturas = mock(AsignaturaRepositorio.class);
     private final PeriodoAcademicoRepositorio periodos = mock(PeriodoAcademicoRepositorio.class);
@@ -166,12 +170,12 @@ class CursoServicioTest {
         curso.setCupoMaximo(10);
         curso.getPeriodo().setInscripcionDesde(LocalDate.now().minusDays(1));
         curso.getPeriodo().setInscripcionHasta(LocalDate.now().plusDays(1));
-        var baja = InscripcionCurso.builder().id(1L).curso(curso).alumnoId("alumno-1")
+        var baja = InscripcionCurso.builder().id(1L).curso(curso).alumnoId(ALUMNO_1)
                 .estado(EstadoInscripcionCurso.BAJA).fechaInscripcion(LocalDate.now().minusDays(9)).build();
         when(cursos.findByIdParaInscribir(42L)).thenReturn(Optional.of(curso));
-        when(inscripciones.findByCursoIdAndAlumnoId(42L, "alumno-1")).thenReturn(Optional.of(baja));
+        when(inscripciones.findByCursoIdAndAlumnoId(42L, ALUMNO_1)).thenReturn(Optional.of(baja));
 
-        var respuesta = servicio.inscribirAlumno(42L, new CursoDto.CrearInscripcionCursoDto(" alumno-1 "));
+        var respuesta = servicio.inscribirAlumno(42L, new CursoDto.CrearInscripcionCursoDto(" " + ALUMNO_1 + " "));
 
         assertThat(respuesta.estado()).isEqualTo(EstadoInscripcionCurso.INSCRIPTO);
         assertThat(respuesta.fechaInscripcion()).isEqualTo(LocalDate.now());
@@ -181,7 +185,7 @@ class CursoServicioTest {
         verify(eventos).publishEvent(captor.capture());
         assertThat(captor.getValue()).isInstanceOfSatisfying(CambioResultadoCursada.class, cambio -> {
             assertThat(cambio.cursoId()).isEqualTo(42L);
-            assertThat(cambio.alumnoId()).isEqualTo("alumno-1");
+            assertThat(cambio.alumnoId()).isEqualTo(ALUMNO_1);
             assertThat(cambio.estadoAnterior()).isEqualTo(EstadoInscripcionCurso.BAJA);
             assertThat(cambio.estadoNuevo()).isEqualTo(EstadoInscripcionCurso.INSCRIPTO);
         });
@@ -195,14 +199,14 @@ class CursoServicioTest {
         curso.getPeriodo().setInscripcionDesde(LocalDate.now().minusDays(1));
         curso.getPeriodo().setInscripcionHasta(LocalDate.now().plusDays(1));
         when(cursos.findByIdParaInscribir(42L)).thenReturn(Optional.of(curso));
-        when(inscripciones.findByCursoIdAndAlumnoId(42L, "alumno-1")).thenReturn(Optional.empty());
+        when(inscripciones.findByCursoIdAndAlumnoId(42L, ALUMNO_1)).thenReturn(Optional.empty());
         when(inscripciones.save(any(InscripcionCurso.class))).thenAnswer(invocation -> {
             InscripcionCurso nueva = invocation.getArgument(0);
             nueva.setId(9L);
             return nueva;
         });
 
-        var respuesta = servicio.inscribirAlumno(42L, new CursoDto.CrearInscripcionCursoDto("alumno-1"));
+        var respuesta = servicio.inscribirAlumno(42L, new CursoDto.CrearInscripcionCursoDto(ALUMNO_1));
 
         assertThat(respuesta.estado()).isEqualTo(EstadoInscripcionCurso.INSCRIPTO);
         verifyNoInteractions(eventos);
@@ -216,10 +220,10 @@ class CursoServicioTest {
         curso.getPeriodo().setInscripcionDesde(LocalDate.now().minusDays(1));
         curso.getPeriodo().setInscripcionHasta(LocalDate.now().plusDays(1));
         when(cursos.findByIdParaInscribir(42L)).thenReturn(Optional.of(curso));
-        when(inscripciones.findByCursoIdAndAlumnoId(42L, "alumno-2")).thenReturn(Optional.empty());
+        when(inscripciones.findByCursoIdAndAlumnoId(42L, ALUMNO_2)).thenReturn(Optional.empty());
         when(inscripciones.countByCursoIdAndEstadoNot(42L, EstadoInscripcionCurso.BAJA)).thenReturn(1L);
 
-        assertThatThrownBy(() -> servicio.inscribirAlumno(42L, new CursoDto.CrearInscripcionCursoDto("alumno-2")))
+        assertThatThrownBy(() -> servicio.inscribirAlumno(42L, new CursoDto.CrearInscripcionCursoDto(ALUMNO_2)))
                 .hasMessage("El curso alcanzó su cupo máximo");
 
         var orden = inOrder(cursos, inscripciones);
@@ -233,7 +237,7 @@ class CursoServicioTest {
     void inscribirEnCursoInexistenteDevuelveNoEncontrado() {
         when(cursos.findByIdParaInscribir(99L)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> servicio.inscribirAlumno(99L, new CursoDto.CrearInscripcionCursoDto("alumno-1")))
+        assertThatThrownBy(() -> servicio.inscribirAlumno(99L, new CursoDto.CrearInscripcionCursoDto(ALUMNO_1)))
                 .isInstanceOf(ar.edu.universidad.gestionacademica.Excepciones.RecursoNoEncontradoException.class)
                 .hasMessage("Curso no encontrado");
         verifyNoInteractions(inscripciones);

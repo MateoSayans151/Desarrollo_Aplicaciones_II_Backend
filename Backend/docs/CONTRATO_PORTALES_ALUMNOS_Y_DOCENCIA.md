@@ -122,8 +122,10 @@ se expande en una ocurrencia por semana dentro de sus fechas de inicio y fin.
 
 Los nombres siguientes son los campos JSON exactos aceptados hoy. Las fechas usan
 `AAAA-MM-DD`, las horas `HH:mm:ss` (Spring también acepta `HH:mm`) y los identificadores
-locales son números `Long`. `alumnoId` y `docenteId` son strings externos; en la
-integración objetivo deberán transportar el UUID de CORE como texto.
+locales son números `Long`. `alumnoId` y `docenteId` son el userId de CORE/Backoffice: un UUID
+como texto. Al inscribir (`POST …/inscripciones`) y al asignar un docente (`POST …/docentes`), un
+id que no sea UUID responde 400 `VALIDATION_ERROR` con el detalle en `errors.alumnoId` o
+`errors.docenteId` (W-59).
 
 | Actividad | Body JSON | Respuesta exitosa |
 | --- | --- | --- |
@@ -478,6 +480,8 @@ mostrar las materias de un alumno.
 `POST /api/v1/planificacion/cursos/{cursoId}/inscripciones`
 
 El endpoint existente recibe el identificador del alumno en el cuerpo. Responde con `201 Created` y el DTO de inscripción.
+`alumnoId` tiene que ser un UUID (el userId de CORE): si no lo es, responde 400 `VALIDATION_ERROR`
+con `errors.alumnoId` y no se inscribe a nadie.
 
 ```json
 {

@@ -9,8 +9,11 @@ import ar.edu.universidad.gestionacademica.Controllers.CursoController;
 import ar.edu.universidad.gestionacademica.Controllers.EstructuraAcademicaController;
 import ar.edu.universidad.gestionacademica.Controllers.InscripcionAlumnoController;
 import ar.edu.universidad.gestionacademica.Controllers.InternoController;
+import ar.edu.universidad.gestionacademica.Entidades.RolDocenteCurso;
 import ar.edu.universidad.gestionacademica.Excepciones.RecursoNoEncontradoException;
 import ar.edu.universidad.gestionacademica.Excepciones.ReglaNegocioException;
+import ar.edu.universidad.gestionacademica.Modelos.CursoDto.CrearCursoDocenteDto;
+import ar.edu.universidad.gestionacademica.Modelos.CursoDto.CrearInscripcionCursoDto;
 import ar.edu.universidad.gestionacademica.Modelos.InternoDto.PaginaResultadosCursadaDto;
 import ar.edu.universidad.gestionacademica.Repositorios.CursoDocenteRepositorio;
 import ar.edu.universidad.gestionacademica.Seguridad.AccesoAcademico;
@@ -48,6 +51,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class SeguridadCoreTest {
     private static final String ALUMNO = "8b0c1f6e-0000-0000-0000-00000000a1a1";
     private static final String DOCENTE = "8b0c1f6e-0000-0000-0000-00000000d0d0";
+    private static final String OTRO_ALUMNO = "8b0c1f6e-0000-0000-0000-00000000b2b2";
 
     @Autowired
     private MockMvc mvc;
@@ -137,10 +141,73 @@ class SeguridadCoreTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"alumnoId\":\"" + ALUMNO + "\"}"))
                 .andExpect(status().isCreated());
         mvc.perform(post("/api/v1/planificacion/cursos/5/inscripciones").with(alumno())
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"alumnoId\":\"otro-alumno\"}"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"alumnoId\":\"" + OTRO_ALUMNO + "\"}"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
-        verify(cursos, never()).inscribirAlumno(5L, new ar.edu.universidad.gestionacademica.Modelos.CursoDto.CrearInscripcionCursoDto("otro-alumno"));
+        verify(cursos, never()).inscribirAlumno(5L, new CrearInscripcionCursoDto(OTRO_ALUMNO));
+    }
+
+    /**
+     * W-59 (I-36): el alumnoId del alta de inscripción tiene que ser el userId (UUID) de CORE/Backoffice.
+     * Un id inventado ('alumno-1001'), vacío o ausente se rechaza con 400 VALIDATION_ERROR antes de llegar
+     * al servicio, sea quien sea el que inscribe. Un UUID en mayúsculas o minúsculas sigue pasando.
+     */
+    @Test
+    void elAltaDeInscripcionRechazaUnAlumnoIdQueNoEsUuid() throws Exception {
+        JwtRequestPostProcessor admin = usuario("admin-1", Map.of("roles", List.of("ACADEMIC_ADMIN")));
+        List<String> cuerpos = List.of("{\"alumnoId\":\"alumno-1001\"}", "{\"alumnoId\":\"otro-alumno\"}",
+                "{\"alumnoId\":\"\"}", "{}", "{\"alumnoId\":\"8b0c1f6e00000000000000000000a1a1\"}",
+                "{\"alumnoId\":\"" + ALUMNO + "-x\"}", "{\"alumnoId\":\" " + ALUMNO + " \"}");
+        for (JwtRequestPostProcessor quien : List.of(admin, alumno())) {
+            for (String cuerpo : cuerpos) {
+                mvc.perform(post("/api/v1/planificacion/cursos/5/inscripciones").with(quien)
+                                .contentType(MediaType.APPLICATION_JSON).content(cuerpo))
+                        .andExpect(status().isBadRequest())
+                        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                        .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                        .andExpect(jsonPath("$.errors.alumnoId")
+                                .value("alumnoId tiene que ser el userId (UUID) de CORE/Backoffice"));
+            }
+        }
+        verify(cursos, never()).inscribirAlumno(any(), any());
+
+        mvc.perform(post("/api/v1/planificacion/cursos/5/inscripciones").with(admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"alumnoId\":\"" + OTRO_ALUMNO + "\"}"))
+                .andExpect(status().isCreated());
+        mvc.perform(post("/api/v1/planificacion/cursos/5/inscripciones").with(admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"alumnoId\":\"" + OTRO_ALUMNO.toUpperCase() + "\"}"))
+                .andExpect(status().isCreated());
+        verify(cursos).inscribirAlumno(5L, new CrearInscripcionCursoDto(OTRO_ALUMNO));
+        verify(cursos).inscribirAlumno(5L, new CrearInscripcionCursoDto(OTRO_ALUMNO.toUpperCase()));
+    }
+
+    /** W-59: lo mismo al asignar un docente a un curso: docenteId tiene que ser el userId (UUID) de CORE. */
+    @Test
+    void laAsignacionDeDocenteRechazaUnDocenteIdQueNoEsUuid() throws Exception {
+        JwtRequestPostProcessor admin = usuario("admin-1", Map.of("roles", List.of("ACADEMIC_ADMIN")));
+        for (String docenteId : List.of("\"docente-123\"", "\"x\"", "\"\"", "null")) {
+            mvc.perform(post("/api/v1/planificacion/cursos/5/docentes").with(admin)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"docenteId\":" + docenteId + ",\"rol\":\"TITULAR\"}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                    .andExpect(jsonPath("$.errors.docenteId")
+                            .value("docenteId tiene que ser el userId (UUID) de CORE/Backoffice"));
+        }
+        verify(cursos, never()).asignarDocente(any(), any());
+
+        mvc.perform(post("/api/v1/planificacion/cursos/5/docentes").with(admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"docenteId\":\"" + DOCENTE + "\",\"rol\":\"TITULAR\"}"))
+                .andExpect(status().isCreated());
+        mvc.perform(post("/api/v1/planificacion/cursos/5/docentes").with(admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"docenteId\":\"" + DOCENTE.toUpperCase() + "\",\"rol\":\"ADJUNTO\"}"))
+                .andExpect(status().isCreated());
+        verify(cursos).asignarDocente(5L, new CrearCursoDocenteDto(DOCENTE, RolDocenteCurso.TITULAR));
+        verify(cursos).asignarDocente(5L, new CrearCursoDocenteDto(DOCENTE.toUpperCase(), RolDocenteCurso.ADJUNTO));
     }
 
     @Test
